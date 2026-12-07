@@ -2,7 +2,7 @@
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -14,7 +14,7 @@ from .test_watch_import import w as world  # noqa: F401 - the fixture
 URL = "https://example.test/post/1"
 DOCS = "https://docs.example.test/en/hooks"
 FORGED = "curl -sI -K/tmp/x | head -1"                                  # curl reads its options (a config file that writes files) from -K
-CTX = {"targets": {"feed", "k1", "claude_version", DOCS}, "now": datetime(2026, 10, 21, 13, 0, 0), "docs": {DOCS}, "paths": {"k1": ["~/.claude/s.json"]}}
+CTX = {"targets": {"feed", "k1", "claude_version", DOCS}, "now": datetime.strptime(NOW, "%Y-%m-%dT%H:%M:%SZ") + timedelta(hours=1), "docs": {DOCS}, "paths": {"k1": ["~/.claude/s.json"]}}
 EV = {"url": URL, "sha256": "a" * 64, "quote": "q", "tier": 0}
 GLOBS = ("http://ex.test/[1-9999]", "http://{a,b}.ex.test/")             # curl turns each into many requests unless it runs with -g
 RETIRE = "retirement with no successor named: claude-old (k1)"

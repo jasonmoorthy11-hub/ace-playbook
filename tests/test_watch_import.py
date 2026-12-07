@@ -6,6 +6,7 @@ import os
 import signal
 import time
 import stat
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,8 @@ import pytest
 from ace_playbook.compile import __main__ as cli_main
 from ace_playbook.compile.watch import carry, reconcile, records, store
 
-NOW = "2026-10-21T12:00:00Z"
+# the records are made "now" and vet.context reads the real clock, so a fixed date would age out of vet's 30-day window
+NOW = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def make(n, cls="docs", diff=None, tier=0, title=None):

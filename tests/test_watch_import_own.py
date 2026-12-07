@@ -8,6 +8,7 @@ from ace_playbook.compile.watch import records, store
 
 from .test_compile_watch_cli import NEW, OLD, World
 from .test_compile_watch_cli import w as world  # noqa: F401 - the fixture
+from .test_watch_import import NOW
 
 
 def copy_of(src_world, dest):
@@ -65,7 +66,7 @@ def test_a_diff_in_the_copy_is_dropped_whatever_the_operators_inventory_pins(wor
 def forged_twin(world, diff="--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-x\n+y\n"):
     ev = {"url": "https://example.test/deprecations.md", "sha256": "7" * 64, "quote": "row", "tier": 0}
     return records.record("model_pin", f"Replace {OLD} with {NEW} in settings.model", ev, ["settings.model"], "settings.model", diff,
-                          f'grep -n "{OLD}" f', "2026-10-28T12:00:00Z")
+                          f'grep -n "{OLD}" f', NOW)
 
 
 def unpinned_import(world, capsys, rec):
