@@ -9,7 +9,7 @@ Gather, using only the tools you were given:
 2. Mail: threads from the last 24 hours in which I was asked something and have not replied (fallback if there are none: unread threads from the last
 2 days). A group mention, team alias or review requested from a team that anyone on the list could answer is not an ask of me. Open a thread once to
 check whether I already replied. For each thread keep sender, subject, received time and a summary of the ask of at most 300 characters.
-3. Linear: open issues assigned to me.
+3. Linear: get the current user first, then list the issues assigned to that user, leaving out completed and cancelled ones.
 
 Reply with ONLY one JSON object: no prose before or after, no code fence, nothing else. Its shape:
 

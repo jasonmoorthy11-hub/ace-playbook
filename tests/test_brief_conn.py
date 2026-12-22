@@ -109,7 +109,7 @@ def test_a_name_that_is_only_a_server_prefix_is_not_a_call(tmp_path):
 
 
 def test_calls_counts_blocks_of_every_tool_use_kind_and_ignores_a_nonstring_name(tmp_path):
-    blocks = [{"type": "mcp_tool_use", "name": "mcp__claude_ai_Linear__list_issues"}, {"type": "server_tool_use", "name": ["mcp__claude_ai_Linear__x"]},
+    blocks = [{"type": "mcp_tool_use", "name": "mcp__claude_ai_Linear__ListIssues"}, {"type": "server_tool_use", "name": ["mcp__claude_ai_Linear__x"]},
               {"type": "tool_use", "name": 7}, {"type": "text", "text": "mcp__claude_ai_Gmail__x"}]
     r = result(tmp_path, ALL_UP, calls=({"type": "assistant", "message": {"content": blocks}},))
     assert (r["calls"], r["ready"]) == (1, True)
@@ -449,7 +449,7 @@ def test_pending_then_connected_retries_once_and_the_brief_is_ok(w):
 
 ALL_PENDING = json.dumps([srv(s, "pending") for s in SLUGS])
 LATE = {**BOTH, "ACE_FAKE_MCP": ALL_PENDING, "ACE_FAKE_CALLS_RESULT": "ok",
-        "ACE_FAKE_CALLS": json.dumps(["mcp__claude_ai_Google_Calendar__list_events", "mcp__claude_ai_Linear__list_issues"])}
+        "ACE_FAKE_CALLS": json.dumps(["mcp__claude_ai_Google_Calendar__list_events", "mcp__claude_ai_Linear__ListIssues"])}
 
 
 def test_init_pending_but_every_connector_answered_proceeds_to_stage_2_and_ends_ok_without_a_retry(w):

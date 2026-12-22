@@ -23,6 +23,21 @@
 # Config: $ACE_PLAYBOOK_CONFIG (else the default file) via `python -m ace_playbook.compile.brief conf`. $ACE_BRIEF_CLAUDE names the claude
 # binary and $ACE_BRIEF_NOTIFIER the notifier (default terminal-notifier; tests inject fakes of both); $ACE_BRIEF_KEEP keeps the raw streams.
 # stdout/stderr carry counts and one-line reasons, never mail content. A signal: the children get TERM, then KILL after the same grace.
+# Controls added 2026-12-06: (a) the audit also refuses a run whose init event does not carry permissionMode "default" (drift name permission_mode; the field
+# is unmeasured on a real stream: if the binary omits or renames it every run is refused, so check one kept stream after installing, ACE_BRIEF_KEEP=1);
+# (b) BEFORE stage 1 (after the due check) `brief_allow` reads the allow rules of the user ($CLAUDE_CONFIG_DIR/settings.json, else ~/.claude/settings.json), of
+# the project (.claude/settings.json and settings.local.json under $RUN/cwd) and of the managed file (the macOS path, plus $ACE_BRIEF_MANAGED_SETTINGS when it is
+# set; $ACE_BRIEF_TEST_NO_REAL_MANAGED=1 is for TESTS only and drops the real path, only beside $ACE_BRIEF_CLAUDE) and refuses the run (exit 2) when an allow rule
+# in those files could open a connector tool outside the lists; a relative $CLAUDE_CONFIG_DIR fails the check. The retry runs it again.
+# It does NOT read the --settings file, managed-settings.d drop-ins, MDM/plist managed
+# preferences, server-managed settings, the legacy per-project allowedTools in ~/.claude.json or plugin-provided settings (the list of sources is from
+# documentation, not a measurement); (c) the operator-local deny list: <brief_dir>/denied_local.txt (optional, the strict list format) holds the operator's own
+# connector names (an account-suffixed twin of a connector), which cannot be in the public repo. A file that is not a regular file (a symlink is not), is over
+# 100000 bytes, does not parse, has no name or names an allowlisted tool refuses the run (exit 1, `local deny list`) before any model call; a good one is added
+# to --disallowedTools and, in a generated copy of the checked-in settings ($RUN/stage1.settings.json, 0600, purged with the stream), to permissions.deny of
+# stage 1 only, and is part of the deny list the allow check judges against. Names stay out of stdout, stderr and the notifier; (d) the init-line gate: while
+# stage 1 runs, `brief init-gate` polls stage1.jsonl and at the first complete init line with drift prints `drift` and exits 4; only that pair makes this
+# script send the stage TERM, then KILL after the grace, and the same `tools-audit` refuses the run (not a "stage 1 failed", not a timeout). It stops the stage within about the poll interval (0.15 s) after the gate has started (it starts through the python launcher) when claude prints a drifted init line; whether that is before the first model request on the real binary was not measured.
 set -u -o pipefail
 umask 077
 [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = "--force" ]; } || { echo "brief: usage: brief.sh [--force]" >&2; exit 2; }      # nothing else is accepted
@@ -31,7 +46,7 @@ export ACE_PLAYBOOK_REPO="$REPO" PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:
 CLAUDE_BIN="${ACE_BRIEF_CLAUDE:-claude}"
 PYB=(uv run --quiet --project "$REPO" python)
 [ -n "${ACE_BRIEF_PY:-}" ] && read -r -a PYB <<<"$ACE_BRIEF_PY"
-CHILD=""
+CHILD="" GW=""
 source "$HOOKS/brief_lib.sh" || exit 1
 
 BRIEF_DIR=$(b conf brief_dir) && M1=$(b conf brief_model) && M2=$(b conf brief_model_stage2) && BUDGET=$(b conf brief_max_budget_usd) || fail "config"
@@ -43,7 +58,8 @@ mkdir -p -m 700 "$RUN/cwd" || fail "cannot create the run directory"      # cwd:
 TOOLS=$(names "$HOOKS/brief_allowed_tools.txt") && DENIED=$(names "$HOOKS/brief_denied_tools.txt") &&
   [ -n "$TOOLS" ] && [ -n "$DENIED" ] || fail "empty or malformed tool allowlist or deny list"
 
-purge() { rm -f "$RUN"/stage1.* "$RUN"/stage2.* "$RUN"/digest_raw.json "$RUN"/brief_raw.json "$RUN"/rl_*.json "$RUN"/res_*.json; }
+streams() { rm -f "$RUN"/stage1.{jsonl,err,gate,gateout} "$RUN"/stage2.* "$RUN"/digest_raw.json "$RUN"/brief_raw.json "$RUN"/{rl,res}_*.json; }
+purge() { streams; rm -f "$RUN"/stage1.*; }      # streams: what an attempt wrote; the retry keeps the generated settings and names list
 purge      # raw mail that a killed run left behind goes first
 cleanup() {   # the raw streams hold mail the exclusion list has not seen yet; a signal must not cut this short
   trap '' TERM INT HUP
@@ -68,27 +84,56 @@ py due $FORCE; rc=$?
 [ "$rc" -eq 3 ] && exit 0
 [ "$rc" -eq 0 ] || fail "due check failed"
 
+# the operator-local deny list (optional): the connector names that are the operator's own and cannot be in the public repo. A file that cannot be
+# trusted refuses the run (exit 1) before any model call; a good one is appended to --disallowedTools and, in a generated copy of the checked-in settings,
+# to permissions.deny (stage 1 only; $RUN/stage1.settings.json is purged like every stage1.* file). No file: stage 1 is exactly as before.
+LOCAL="$BRIEF_DIR/denied_local.txt"; S1SET="$REPO/hooks/brief-settings.json"; LOCALNAMES=""
+if [ -e "$LOCAL" ] || [ -L "$LOCAL" ]; then
+  py local-deny "$LOCAL" --allow "$HOOKS/brief_allowed_tools.txt" --deny "$HOOKS/brief_denied_tools.txt" --base "$S1SET" --out "$RUN/stage1.settings.json" \
+    --out-list "$RUN/stage1.denied" > "$RUN/res_local.json" || fail "local deny list"
+  read -r LOCALNAMES 2> /dev/null < "$RUN/stage1.denied" || fail "local deny list"      # stderr first: a failed open would print the path
+  [ -z "$LOCALNAMES" ] || DENIED="$DENIED,$LOCALNAMES"
+  S1SET="$RUN/stage1.settings.json"
+fi
+
+# the operator's own allow rules (user, project and managed settings) are read BEFORE any model call: one that could open a connector tool outside
+# the lists refuses the run (exit 2). The summary (counts) goes to a run file, never to the terminal. Read again before the retry.
+allow_gate() {
+  allow_check > "$RUN/res_allow.json"; rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  [ "$rc" -eq 2 ] || fail "allow check failed"
+  notify "brief: user allow outside the brief lists, run refused"; py refusal "user allow outside the brief lists" > /dev/null 2>&1 || true
+  echo "brief: user allow outside the brief lists, run refused" >&2; exit 2
+}
+allow_gate
+
 # stage 1: tools on (scope + read-only allowlist + deny lists, no hooks), reads, emits the digest JSON. In the background so a signal can
 # kill it: `exec` makes the subshell pid the claude pid (the alarm prefix execs too). A function: the connectors check may run it twice.
 run_stage1() {
+  [ -f "$S1SET" ] || fail "no stage 1 settings file"      # claude must never start without the deny list it was promised
   ( cd "$RUN/cwd" && exec "${ALARM[@]}" env -u ANTHROPIC_API_KEY -u CLAUDECODE "$CLAUDE_BIN" -p --model "$M1" --no-session-persistence \
       --permission-mode default --tools ToolSearch --allowedTools "$TOOLS" --disallowedTools "$DENIED" \
-      --settings "$REPO/hooks/brief-settings.json" --output-format stream-json --verbose --max-turns 12 --max-budget-usd "$BUDGET" \
+      --settings "$S1SET" --output-format stream-json --verbose --max-turns 12 --max-budget-usd "$BUDGET" \
       "$(cat "$REPO/hooks/brief_prompts/stage1.txt")" ) < /dev/null > "$RUN/stage1.jsonl" 2> "$RUN/stage1.err" &
-  CHILD=$!; wait_stage stage1; rc=$?
-  ledger_stage stage1 "$RUN/stage1.jsonl"      # one `stage1` ledger row per attempt
-  [ "$rc" -ne 124 ] || fail "stage 1 timed out" row
-  [ "$rc" -eq 0 ] || fail "stage 1 failed (exit $rc)"
+  CHILD=$!; gate_stage "$CHILD" 9>&- & GW=$!      # the init-line gate stops a drifted stage at once (exit 2 below, through the same audit)
+  wait_stage stage1; rc=$?
+  wait "$GW" 2> /dev/null; GW=""      # the gate ends with the stage (its python exits when the stage is gone): its verdict, if any, is settled
+  ledger_stage stage1 "$RUN/stage1.jsonl"      # one `stage1` ledger row per attempt (none for a stream without a result)
+  if [ ! -e "$RUN/stage1.gate" ]; then      # a stage the gate stopped is neither a failure nor a timeout: the audit below refuses it
+    [ "$rc" -ne 124 ] || fail "stage 1 timed out" row
+    [ "$rc" -eq 0 ] || fail "stage 1 failed (exit $rc)"
+  fi
   py tools-audit "$RUN/stage1.jsonl" --allow "$HOOKS/brief_allowed_tools.txt" > "$RUN/res_audit.json"; rc=$?      # a tool the allowlist does not name
   if [ "$rc" -ne 0 ]; then
     [ "$rc" -eq 2 ] || fail "tool audit failed"
     notify "brief: tool drift, run refused"
     echo "brief: tool drift, run refused" >&2; cat "$RUN/res_audit.json" >&2; exit 2      # the summary: counts and names of the checked-in lists
   fi
+  [ ! -e "$RUN/stage1.gate" ] || fail "tool audit failed"      # the gate saw drift that the audit did not: never go on
 }
 run_stage1; conn_check; rc=$?      # the claude.ai connectors attach late (`pending`, or absent from the init list): not ready gets ONE retry, then a refusal
 if [ "$rc" -eq 2 ]; then
-  sleep "$RETRY_S" 9>&- & CHILD=$!; wait "$CHILD"; CHILD=""; purge; run_stage1; conn_check; rc=$?
+  sleep "$RETRY_S" 9>&- & CHILD=$!; wait "$CHILD"; CHILD=""; streams; allow_gate; run_stage1; conn_check; rc=$?
 fi
 if [ "$rc" -ne 0 ]; then
   [ "$rc" -eq 2 ] || fail "connectors check failed"

@@ -378,7 +378,7 @@ def summary(out):
 
 
 def test_a_clean_stream_passes_the_tool_audit_prints_a_summary_and_writes_no_row(env, capsys):
-    init = ["ToolSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Linear__list_issues"]
+    init = ["ToolSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Linear__ListIssues"]
     code, out, err, rows = audit(env, capsys, bs.stream(init_tools=init, junk=False))
     assert (code, err, rows) == (0, "", []) and out == '{"init": 3, "drift": [], "unknown": 0}\n'
 
@@ -652,3 +652,12 @@ def test_a_usage_error_is_one_line_even_when_an_argument_holds_a_newline(env):
     p = subprocess.run([sys.executable, "-m", "ace_playbook.compile.brief", "state-mark", "a\nb", "c\rd"], capture_output=True, text=True, cwd=ROOT,
                        timeout=30, env={**os.environ, "ACE_PLAYBOOK_CONFIG": str(env / "config.json")})
     assert p.returncode == 2 and len(p.stderr.splitlines()) == 1 and p.stderr.startswith("brief: usage: ") and "<verb>" not in p.stderr
+
+
+@pytest.mark.parametrize("tools", [[{"name": "Bash"}], [["mcp__x__y"]], [None, "ToolSearch"], ["ToolSearch", 7]])
+def test_an_init_tools_list_with_an_entry_that_is_not_a_string_is_unparseable_drift(env, capsys, tools):
+    init = {"type": "system", "subtype": "init", "tools": tools, "permissionMode": "default"}
+    clean = {**init, "tools": ["ToolSearch"]}
+    for events in ([init], [clean, init]):
+        code, out, err, rows = audit(env, capsys, jsonl(events))
+        assert (code, err) == (2, "") and summary(out)["drift"] == ["unparseable"] and rows[-1]["drift"] == ["unparseable"]

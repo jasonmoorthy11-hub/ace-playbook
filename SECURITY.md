@@ -56,7 +56,7 @@ of the lesson store, and the settings and hooks of the agent that consumes it.
 outbound channel. Its controls, in order:
 
 1. `--tools ToolSearch`: no built-in file, shell or web tool is loaded at all.
-2. `--allowedTools` from `hooks/brief_allowed_tools.txt`: the read allowlist (a calendar, a mail and an issue read).
+2. `--allowedTools` from `hooks/brief_allowed_tools.txt`: the read allowlist (calendar, mail and issue reads, and the current user, whose id the issue list needs).
 3. `--disallowedTools` from `hooks/brief_denied_tools.txt`, repeated as `permissions.deny` in `hooks/brief-settings.json`: every tool of
    Gmail, Google Calendar and Linear that is not on the allowlist, by full name (`hooks/brief_connector_tools.txt` is a dated snapshot of the
    real tool list and a test checks each of its names is allowed or denied), every other connector as a whole server, and the built-in file, shell and

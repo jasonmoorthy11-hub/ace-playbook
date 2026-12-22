@@ -8,14 +8,16 @@ prints mail content. Exit: 0 ok, 1 error (type name only), 2 refused (schema, ex
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import config as cfgmod
 from ..atomic import write_private
-from . import brief_audit as ba, brief_excl, brief_render as br
+from . import brief_allow, brief_audit as ba, brief_excl, brief_render as br
 
 FMT, STATE, LEDGER = "%Y-%m-%dT%H:%M:%SZ", "brief_state.json", "brief_ledger.jsonl"
 _jl, _num = ba.jl, ba.num
@@ -138,8 +140,69 @@ def cmd_tools_audit(cfg, a) -> int:
     print(json.dumps(r["summary"]))
     if not r["drift"]:
         return 0
-    ba.append_row(_dir(cfg) / LEDGER, {"ts": _now(), "stage": "stage1", "drift": sorted(r["drift"])[:50], "unknown_tools": r["unknown"]})
+    pseudo = sorted(n for n in r["drift"] if n in ba.PSEUDO)           # the pseudo-names are never cut away with the tool names
+    names = sorted(n for n in r["drift"] if n not in ba.PSEUDO)[:max(50 - len(pseudo), 0)]
+    ba.append_row(_dir(cfg) / LEDGER, {"ts": _now(), "stage": "stage1", "drift": sorted(names + pseudo), "unknown_tools": r["unknown"]})
     return 2
+
+
+GATE_POLL, GATE_CAP, GATE_DRIFT = 0.15, 2_000_000, 4      # seconds between two looks at the stream; bytes of its start the gate reads; the drift exit
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def cmd_init_gate(cfg, a) -> int:
+    """The init-line gate of stage 1 (hooks/brief.sh): polls the growing stream file until its first COMPLETE `system`/`init` line, judges it with
+    `brief_audit.audit_bytes` (the audit's own rule: a tool outside the allowlist and ToolSearch, or a permission mode that is not default) and
+    prints `drift` and exits 4 on drift (a code and a word that argparse, a schema error or the launcher do not produce), 0 when it is clean. It exits 3 and judges nothing when the stage (`--pid`) is gone and no init
+    line was written, when the first GATE_CAP bytes hold none, or after `--limit` seconds; the stream is read once more after the stage is seen
+    gone, so a line written just before its end is still judged. It also exits 3 when its parent process changes, but hooks/brief.sh starts it
+    through `uv run`, so its parent is uv and not the script: the end of the script alone does not trigger that exit. Exit 1 when it cannot judge (an init event without a tools list, a bad list
+    file). It never kills anything: hooks/brief.sh does, on exit 4 with `drift` on stdout only. The post-hoc `tools-audit` stays (a tool can attach late)."""
+    pid, limit = int(a.pid), int(a.limit)
+    if pid < 2 or limit < 1:
+        raise ValueError("gate")
+    parent, deadline = os.getppid(), time.monotonic() + limit
+    while True:
+        up = _alive(pid) and os.getppid() == parent       # looked at BEFORE the read: the last read comes after the stage is gone
+        try:
+            with open(a.stream, "rb") as fh:
+                raw = fh.read(GATE_CAP)
+        except FileNotFoundError:
+            raw = b""
+        line = ba.first_init_line(raw)
+        if line is not None:
+            if ba.audit_bytes(line, a.allow)["drift"]:
+                print("drift", flush=True)
+                return GATE_DRIFT
+            return 0
+        if not up or len(raw) >= GATE_CAP or time.monotonic() >= deadline:
+            return 3
+        time.sleep(GATE_POLL)
+
+
+def cmd_local_deny(cfg, a) -> int:
+    """The operator-local deny list (`<brief_dir>/denied_local.txt`, hooks/brief.sh calls this only when the path exists): `brief_allow.read_local_deny`
+    refuses it (ValueError: a symlink or other non-regular file, over 100,000 bytes, a line the strict list reader refuses, no name, a name on the
+    allowlist) or gives its names. Writes `--out`, the checked-in settings file `--base` with the names it does not already deny appended to
+    `permissions.deny` (everything else as it was; 0600), and `--out-list`, the names `--deny` (the checked-in deny file) lacks, comma-joined, for
+    `--disallowedTools`. Prints counts only: the names are the operator's own."""
+    names = brief_allow.read_local_deny(a.src, ba.allowed_names(a.allow))
+    base = json.loads(Path(a.base).read_text(encoding="utf-8"))
+    deny = base["permissions"]["deny"]
+    settings = {**base, "permissions": {**base["permissions"], "deny": deny + [n for n in names if n not in deny]}}
+    fresh = [n for n in names if n not in ba.allowed_names(a.deny)]
+    write_private(Path(a.out), json.dumps(settings, indent=2) + "\n")
+    write_private(Path(a.out_list), ",".join(fresh) + "\n")
+    print(json.dumps({"local": len(names), "added": len(fresh)}))
 
 
 def cmd_timeout_mark(cfg, a) -> int:
@@ -175,7 +238,8 @@ def cmd_conf(cfg, a) -> int:
 
 VERBS = {"due": ["--force"], "digest-apply": ["src", "--out"], "render": ["src"], "state-mark": [], "status": [],
          "ledger": ["before", "after", "stage", "result"], "extract": ["stream", "--what", "--last"], "conf": ["key"],
-         "tools-audit": ["stream", "--allow"], "timeout-mark": ["stage"], "refusal": ["reason"]}
+         "tools-audit": ["stream", "--allow"], "init-gate": ["stream", "--allow", "--pid", "--limit"],
+         "local-deny": ["src", "--allow", "--deny", "--base", "--out", "--out-list"], "timeout-mark": ["stage"], "refusal": ["reason"]}
 
 
 def main(argv=None) -> int:

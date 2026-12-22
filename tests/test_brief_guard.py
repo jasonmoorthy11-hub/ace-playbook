@@ -36,7 +36,7 @@ def names():
 def test_the_allowlist_file_holds_exactly_the_read_only_tools():
     assert names() == ["mcp__claude_ai_Google_Calendar__list_events", "mcp__claude_ai_Google_Calendar__search_events",
                        "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread",
-                       "mcp__claude_ai_Linear__list_issues", "mcp__claude_ai_Linear__get_notifications", "ToolSearch"]
+                       "mcp__claude_ai_Linear__ListIssues", "mcp__claude_ai_Linear__GetCurrentUser", "ToolSearch"]
 
 
 @pytest.mark.parametrize("name", names())
@@ -45,7 +45,7 @@ def test_an_allowed_tool_prints_nothing_and_exits_0(name):
 
 
 @pytest.mark.parametrize("name", ["mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Gmail__trash_thread", "mcp__claude_ai_Gmail__reply",
-                                  "mcp__claude_ai_Google_Calendar__create_event", "mcp__claude_ai_Linear__save_issue", "mcp__unknown__x",
+                                  "mcp__claude_ai_Google_Calendar__create_event", "mcp__claude_ai_Linear__UpdateIssue", "mcp__unknown__x",
                                   "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task",
                                   "Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite", "SomeFutureTool", "toolsearch", "ToolSearch2"])
 def test_deny_by_default_every_tool_not_on_the_allowlist_is_denied(name):
@@ -101,16 +101,16 @@ def test_the_connector_deny_list_names_every_write_tool_of_the_three_servers_and
     denied = [ln.strip() for ln in (ROOT / "hooks" / "brief_denied_tools.txt").read_text().splitlines() if ln.strip() and ln[0] != "#"]
     for name in ("Gmail__send_message", "Gmail__reply", "Gmail__forward", "Gmail__trash_thread", "Gmail__create_draft", "Gmail__update_draft",
                  "Google_Calendar__create_event", "Google_Calendar__update_event", "Google_Calendar__delete_event",
-                 "Google_Calendar__respond_to_event", "Linear__save_issue", "Linear__save_comment", "Linear__delete_comment",
-                 "Linear__merge_diff", "Linear__share_issue", "Linear__mark_notification", "Linear__prepare_attachment_upload",
-                 "Linear__prepare_file_upload", "Linear__whoami"):
+                 "Google_Calendar__respond_to_event", "Linear__CreateIssue", "Linear__UpdateIssue", "Linear__BulkUpdateIssue", "Linear__DeleteIssue",
+                 "Linear__PostComment", "Linear__DeleteComment", "Linear__ShareDocument", "Linear__UpdateInboxNotification", "Linear__CreateFile",
+                 "Linear__PrepareFileUpload", "Linear__RunAutomation"):
         assert f"mcp__claude_ai_{name}" in denied, name
     for server in ("Google_Drive", "Slack", "Canva", "Claude_Docs", "Microsoft_365", "rey_robin"):
         assert f"mcp__claude_ai_{server}" in denied
     allowed = set(names())
     assert not allowed & set(denied) and len(denied) == len(set(denied))                      # nothing allowed is also denied
     verbs = ("send", "create", "update", "delete", "save", "reply", "forward", "trash", "label", "mark", "merge", "share")
-    assert not [n for n in allowed if n.startswith("mcp__") and any(v in n.rsplit("__", 1)[1] for v in verbs)]
+    assert not [n for n in allowed if n.startswith("mcp__") and any(v in n.rsplit("__", 1)[1].lower() for v in verbs)]
     load = "import json,sys; json.load(open(sys.argv[1]))"
     assert subprocess.run(["python3", "-I", "-S", "-c", load, str(ROOT / "hooks/brief-settings.json")]).returncode == 0
 
@@ -131,10 +131,41 @@ def denied_by(name, rules):
 def test_the_connector_snapshot_is_dated_and_holds_the_real_names():
     head = SNAPSHOT.read_text().splitlines()[0]
     snap = rule_lines(SNAPSHOT)
-    assert head.startswith("#") and "2026-10-22" in head and len(snap) == len(set(snap)) == 131
+    assert head.startswith("#") and "2026-10-22" in head and len(snap) == len(set(snap)) == 196
     assert all(n.startswith("mcp__") and n.count("__") == 2 for n in snap)
-    assert {"mcp__claude_ai_Linear__extract_images", "mcp__claude_ai_Gmail__get_message", "mcp__claude_ai_Google_Calendar__suggest_time"} <= set(snap)
+    assert {"mcp__claude_ai_Linear__ExtractImages", "mcp__claude_ai_Gmail__get_message", "mcp__claude_ai_Google_Calendar__suggest_time"} <= set(snap)
     assert set(names()) - {"ToolSearch"} <= set(snap)                                    # every allowed connector tool really exists
+
+
+DRIFT_2026_12_06_SERVERS = ("mcp__claude_ai_Google_Slides", "mcp__claude-artifacts", "mcp__easel")
+DRIFT_2026_12_06_TOOLS = ("mcp__claude_ai_Gmail__download_gmail_attachment",)      # that day's six Linear names went with the 2026-12-22 rename
+
+
+def test_the_2026_12_06_drift_is_denied_in_both_lists_and_the_snapshot_holds_the_new_tools():
+    rules = rule_lines(DENIED)
+    settings = json.loads((ROOT / "hooks" / "brief-settings.json").read_text())["permissions"]["deny"]
+    for name in DRIFT_2026_12_06_SERVERS + DRIFT_2026_12_06_TOOLS:
+        assert name in rules and name in settings, name
+    assert set(DRIFT_2026_12_06_TOOLS) <= set(rule_lines(SNAPSHOT)) and not set(DRIFT_2026_12_06_TOOLS) & set(names())
+    assert "re-diffed 2026-12-06" in SNAPSHOT.read_text()
+    first_server = min(rules.index(s) for s in rules if s.count("__") == 1)      # the server-level rules sit together, after every per-name rule
+    assert all(r.count("__") == 1 for r in rules[first_server:]) and all(r in rules[first_server:] for r in DRIFT_2026_12_06_SERVERS)
+
+
+DRIFT_2026_12_22_SERVERS = ("mcp__claude_ai_ChEMBL", "mcp__claude_ai_Clinical_Trials", "mcp__claude_ai_PubMed", "mcp__claude_ai_bioRxiv",
+                            "mcp__claude-in-chrome", "mcp__claude-code-remote", "mcp__plugin_claude-platform_docs")
+
+
+def test_the_2026_12_22_refresh_allows_two_linear_tools_denies_every_other_one_by_name_and_the_new_servers_whole():
+    rules, snap = rule_lines(DENIED), rule_lines(SNAPSHOT)
+    settings = json.loads((ROOT / "hooks" / "brief-settings.json").read_text())["permissions"]["deny"]
+    linear = [n for n in snap if n.startswith("mcp__claude_ai_Linear__")]
+    allowed = [n for n in names() if n.startswith("mcp__claude_ai_Linear")]
+    assert allowed == ["mcp__claude_ai_Linear__ListIssues", "mcp__claude_ai_Linear__GetCurrentUser"] and set(allowed) <= set(linear)
+    assert len(linear) == 134 and [r for r in rules if r.startswith("mcp__claude_ai_Linear")] == [n for n in linear if n not in allowed]
+    for server in DRIFT_2026_12_22_SERVERS:
+        assert server in rules and server in settings, server
+    assert "re-diffed 2026-12-22" in SNAPSHOT.read_text()
 
 
 def test_every_connector_tool_in_the_snapshot_is_allowed_or_denied_by_name_or_by_whole_server():
@@ -148,10 +179,10 @@ def test_the_audit_finds_no_drift_on_the_snapshot_minus_the_denied_tools_and_nam
     from ace_playbook.compile.brief_audit import audit
     rules = set(rule_lines(DENIED))
     init = ["ToolSearch"] + [n for n in rule_lines(SNAPSHOT) if not denied_by(n, rules)]
-    new = "mcp__claude_ai_Linear__prepare_file_upload"
+    new = "mcp__claude_ai_Linear__PrepareFileUpload"
     for tools, drift in ((init, []), (init + [new], [new])):
         stream = tmp_path / "s.jsonl"
-        stream.write_text(json.dumps({"type": "system", "subtype": "init", "tools": tools}) + "\n")
+        stream.write_text(json.dumps({"type": "system", "subtype": "init", "tools": tools, "permissionMode": "default"}) + "\n")
         assert audit(stream, ALLOW)["drift"] == drift
 
 
@@ -161,7 +192,8 @@ def test_the_three_servers_the_brief_reads_deny_every_unneeded_tool_by_full_name
         every = [n for n in rule_lines(SNAPSHOT) if n.startswith(f"mcp__claude_ai_{server}__")]
         assert every and set(every) - allowed <= rules, server
         assert f"mcp__claude_ai_{server}" not in rules                      # a whole-server rule would hide the allowed reads
-    for read in ("get_message", "list_drafts", "get_draft", "list_labels", "get_event", "list_calendars", "suggest_time", "extract_images"):
+    for read in ("get_message", "list_drafts", "get_draft", "list_labels", "get_event", "list_calendars", "suggest_time", "ExtractImages",
+                 "RetrieveEntities", "SearchEntities"):
         assert any(r.endswith("__" + read) for r in rules), read
 
 

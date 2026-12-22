@@ -592,7 +592,7 @@ Haiku run that loaded them all showed 248k cache-creation tokens ($0.25-equivale
 model, dominate stage-1 cost. The brief relies on tool scoping and deny lists, not on a hook, and `-p` alone does not deny an unlisted tool because
 the operator's
 user-level `permissions.allow` and `defaultMode` still apply, so stage 1 passes `--permission-mode default` and the deny file names every
-unneeded connector tool by name; the list is a snapshot (`hooks/brief_connector_tools.txt`, 2026-10-22, re-diffed 2026-10-29 and 2026-11-02). A
+unneeded connector tool by name; the list is a snapshot (`hooks/brief_connector_tools.txt`, 2026-10-22, re-diffed 2026-10-29, 2026-11-02, 2026-12-06 and 2026-12-22). A
 connector tool added later, and any user-scope MCP server that is not in the snapshot, is NOT stopped by `--tools` (built-ins only) or
 `--allowedTools` (it only adds allows):
 the default mode and `-p` deny it only when no user-level `permissions.allow` covers it, so with a server-wide or wildcard allow such as
@@ -609,6 +609,21 @@ The `last refusal:` line of `brief status` names only a reason from a fixed list
 own row); a run
 whose config or brief directory cannot be read has no ledger to write to, so its refusal stays on stderr only, and a quiet exit (another run holding the
 lock, not due) is not a refusal.
+
+The brief's guards against drift (2026-12-06) have these limits. The deny list is still a snapshot: a connector tool added after it is refused by
+the audit, not prevented, and the refusal shows up as a `drift` row after the init-line gate stopped the stage (or after the stage, when the tool attaches
+later). `brief_allow` is static and reads only the user, project (run cwd) and managed settings files that it names; it judges `permissions.allow` text
+against the checked-in lists plus the operator-local list, so it refuses a run when an allow rule in the files it reads could open a tool outside them. It
+judges only the text before the first `(` of an entry. It
+does NOT read the `--settings` file itself (hooks/brief-settings.json, checked in), `managed-settings.d/` drop-in files, MDM or plist managed preferences, server-managed (remote) settings, the legacy per-project `allowedTools` in `~/.claude.json`, and settings that a plugin provides; nor `permissions.ask`, `defaultMode` or enabled MCP servers. The list of places Claude Code may take allow rules from is from its documentation and from notes, not from a measurement on this machine. The run-time `permissionMode` check of the audit
+covers the mode, but `permissionMode` is unmeasured: nothing in this repository shows a real init line that carries the field. If the installed binary omits or renames it, every run is refused as `permission_mode`; after installing, check one kept real stream (`ACE_BRIEF_KEEP=1 hooks/brief.sh --force`, then read `run/stage1.jsonl` before the next run purges it). The check is not weakened for that. A server-wide allow on a server the brief reads is always refused (the deny file never holds those servers whole); `mcp__S*` is
+refused for every S, and case, width and glob variants (`MCP__*`, `?cp__*`, `[m]cp__*`) are refused. The init-line gate: It stops the stage within about the poll interval (0.15 s) after the gate has started (it starts through the python launcher) when claude prints a drifted init line; whether that is before the first model request on the real binary was not measured. A refused run may
+still have paid for that request. The stage's TERM is not proven to end the real binary quickly (KILL follows after `ACE_BRIEF_KILL_GRACE` seconds). The gate
+polls the stream file every 0.15 s, so a stage that prints its init line and finishes within that time is judged by the audit afterwards, as before.
+**Unmeasured:** whether a killed claude leaves MCP child processes that inherit fd 9 and so hold the run lock (the next run would then exit 0 silently); check
+after the first real gate kill that the lock is free. The operator-local deny list (`<brief_dir>/denied_local.txt`) is trusted as the operator's own file
+(0700 directory): it can only add denies, it refuses to name an allowlisted tool, and the names in it are never printed (a name that also shows in a stream's
+init list can appear in the private ledger, as init names do), but nothing checks that a name in it exists or matches a real server.
 
 The claude.ai connectors attach asynchronously on Claude Code 2.1.309: at stage 1's init a connector may be `pending` or absent from `mcp_servers`.
 The model may then see none of its tools and answer an empty digest, or load them itself (ToolSearch) and read all three. `brief_conn` refuses a stage 1

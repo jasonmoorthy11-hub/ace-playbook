@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 MARKER = "UNIQUE-PRIVATE-SUMMARY-TEXT"
+ABSENT = object()          # stream(permission_mode=ABSENT): the init event has no permissionMode field
 
 
 # Stand-ins for brief_excl._work. The exclusion child is a spawned interpreter (it sees nothing of the parent but its arguments and
@@ -76,10 +77,13 @@ def config(tmp_path: Path, **kw) -> Path:
     return conf
 
 
-def stream(result_text: str = "ok", tools=("mcp__claude_ai_Gmail__search_threads",), five=0.08, seven=0.01, is_error=False, init_tools=(), junk=True) -> str:
-    """A stream-json file as `claude -p --output-format stream-json --verbose` prints it (the shapes seen in phase 0)."""
+def stream(result_text: str = "ok", tools=("mcp__claude_ai_Gmail__search_threads",), five=0.08, seven=0.01, is_error=False, init_tools=(), junk=True,
+           permission_mode="default") -> str:
+    """A stream-json file as `claude -p --output-format stream-json --verbose` prints it (the shapes seen in phase 0). The init event carries
+    `permissionMode` (default: "default"; any JSON value, or ABSENT to leave the field out)."""
     window = {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": five, "resetsAt": 1}, "seven_day": {"utilization": seven, "resetsAt": 2}}}
-    events = [{"type": "system", "subtype": "init", "tools": list(init_tools), "mcp_servers": []},
+    mode = {} if permission_mode is ABSENT else {"permissionMode": permission_mode}
+    events = [{"type": "system", "subtype": "init", "tools": list(init_tools), "mcp_servers": [], **mode},
               *({"type": "assistant", "message": {"content": [{"type": "text", "text": "x"}, {"type": "tool_use", "name": t, "input": {}}]}} for t in tools),
               {"type": "rate_limit_event", "rate_limit_info": window},
               {"type": "rate_limit_event", "rate_limit_info": {**window, "unifiedWindows": {"five_hour": {"utilization": five + 0.01},

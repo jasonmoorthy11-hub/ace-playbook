@@ -1736,7 +1736,7 @@ marker, exits 1, and a rerun is clean.
 ### 8.x Brief (as built)
 
 Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the hook path: `brief`, `brief_render`, `brief_excl`,
-`brief_audit` and `brief_conn` are on the conformance ABSENT tuple, `__main__.py` is untouched (the brief has its own entry point,
+`brief_audit`, `brief_conn` and `brief_allow` are on the conformance ABSENT tuple, `__main__.py` is untouched (the brief has its own entry point,
 `python -m ace_playbook.compile.brief <verb>`), and nothing in metrics, report, status, seal or the detectors changed.
 
 - **Principals and controls.** A read-only principal (it reads calendar, mail and Linear; it has no write tool and no outbound channel).
@@ -1764,7 +1764,7 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   not a JSON object, a call block (`tool_use`, `server_tool_use`, `mcp_tool_use`) whose `name` is not a string, or a file over 50 MB (it is not
   truncated), counts as drift with the pseudo-name `unparseable`, and a raw scan of the lines that did not parse as JSON objects for
   `"name": "mcp__..."` adds the tool names they show (a parsed line is read by structure: that text inside an allowed tool's input or a mail
-  body is data and cannot refuse the run). It detects, it cannot undo a call that already ran; (5)
+  body is data and cannot refuse the run). An init `tools` list with an entry that is not a string is `unparseable` too. It detects, it cannot undo a call that already ran; (5)
   `--no-session-persistence` on both stages (probed: no `.jsonl` transcript is written, only an
   empty `~/.claude/projects/<cwd slug>/memory/` directory, so the reflect sweep finds no raw mail); (6) `disableAllHooks` in
   `hooks/brief-settings.json`, which keeps the operator's own hooks out of the run. The PreToolUse guard (`hooks/brief_guard.py`, deny by
@@ -1775,6 +1775,52 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   is always the last argument after `--max-budget-usd <n>`. Every `claude -p` call passes an explicit model (`brief_model`,
   `brief_model_stage2`, default `claude-sonnet-5-5`), runs as `env -u ANTHROPIC_API_KEY -u CLAUDECODE`, from an empty private directory
   (`brief_dir/run/cwd`), and never passes `--bare`.
+- **Drift refusals and guards (2026-12-06).** The connectors had gained tools since the deny file was written (an account-suffixed second Google Drive, Google
+  Slides, a Gmail attachment download, six Linear tools), so every real run was refused as tool drift for 14 days, each refusal after a full stage-1 model
+  call. The deny file, `permissions.deny` and `hooks/brief_connector_tools.txt` now name the Gmail and Linear tools and the servers `Google_Slides`,
+  `claude-artifacts` and `easel` as whole `mcp__<server>` rules; the second Drive's own server name is an operator name and lives in the operator-local deny
+  list only (below). **(1) permission mode.** `audit` also refuses a run in which ANY `system`/`init` event does not carry the string
+  `"permissionMode": "default"` (a missing field, a non-string or another value): pseudo-name `permission_mode` in the ledger row (kept when the row is cut to
+  50 names) and in the summary. `permissionMode` is unmeasured: nothing in this repository shows a real init line that carries the field. If the installed binary omits or renames it, every run is refused as `permission_mode`; after installing, check one kept real stream (`ACE_BRIEF_KEEP=1 hooks/brief.sh --force`, then read `run/stage1.jsonl` before the next run purges it). The check is not weakened for that. **(2) `brief_allow` (`compile/brief_allow.py`), before any model call.** `brief.sh` runs it after the `due` check: it
+  reads `$CLAUDE_CONFIG_DIR/settings.json` (else `~/.claude/settings.json`), `.claude/settings.json` and `.claude/settings.local.json` under the run cwd and the
+  managed file (the macOS path under `/Library/Application Support/ClaudeCode/`, plus `$ACE_BRIEF_MANAGED_SETTINGS` when set; `$ACE_BRIEF_TEST_NO_REAL_MANAGED`
+  is a test-only switch that drops the real path, honoured only when `$ACE_BRIEF_CLAUDE` is also set). A relative `$CLAUDE_CONFIG_DIR` fails the check (exit 1,
+  `allow check failed`): claude runs from `run/cwd` and would read another file. A missing file is fine; a file that is not a regular file, is over 1,000,000 bytes, is not a JSON object or
+  has a `permissions` or `permissions.allow` of another type (a list of strings) refuses the run. An allow entry is cut at its first `(`, stripped of Unicode
+  white space and zero-width characters, and then judged: a base with `?`, `[`, `]`, `{` or `}` is refused; an exact lower-case `mcp__S__T` is fine when allowed,
+  denied by name or denied as the server `mcp__S`; `mcp__S` and `mcp__S__*` are fine ONLY when the deny file holds `mcp__S`, so a server-wide allow on Gmail,
+  Google Calendar or Linear is always refused (a per-tool deny does not cover a tool added later); `mcp__S*` is refused (as a glob it also matches an
+  account-suffixed twin of S); so is any other `*` pattern under `mcp__`. Any other base is ignored only when it is empty or a plain name (an ASCII letter, then
+  ASCII letters, digits or `_`, at most one trailing `*`) that cannot match an MCP tool (`Bash(rm *)`, `Read*`); one whose NFKC-casefolded form starts with `mcp`
+  (`MCP__*`) or has a `*` after a literal start that `mcp__` begins with (`m*`) is refused, and so is every other form (`*`, `.*`, `Read,mcp__*`, a backslash or
+  an invisible character inside or before the name). What follows the first `(` is not judged.
+  Exit 2: stderr `brief: user allow outside the brief lists, run refused`, a `refusal` ledger row, the notifier; exit 1 (`allow check failed`) when a list file
+  cannot be read. The check runs again before the connectors retry. The verb prints one JSON line of counts to `run/res_allow.json`, never to the terminal; a refused name is listed only when it is a name (or the
+  server) of the checked-in lists. It does NOT read the `--settings` file itself (hooks/brief-settings.json, checked in), `managed-settings.d/` drop-in files, MDM or plist managed preferences, server-managed (remote) settings, the legacy per-project `allowedTools` in `~/.claude.json`, and settings that a plugin provides; the list of places Claude Code may take allow rules from is from its documentation and from notes, not from a measurement on this machine.
+  **(3) the operator-local deny list.** `<brief_dir>/denied_local.txt` (optional; the strict list format; `brief_allow.read_local_deny`) holds the operator's
+  own connector names. After the `due` check, `brief.sh` refuses the run (exit 1, reason `local deny list`) before any model call when the path exists but is
+  not a regular file (a symlink is not), is over 100,000 bytes, does not parse, holds no name, holds a name that is not `mcp__<server>` or
+  `mcp__<server>__<tool>`, or names an allowlisted tool or the whole server of one.
+  Otherwise the verb `local-deny` writes `run/stage1.settings.json` (0600: the checked-in settings file with the local names appended to `permissions.deny`,
+  repeats dropped, everything else as it was) and the extra names for `--disallowedTools`; stage 1 passes both (stage 2 and a run without the file are
+  unchanged: the checked-in settings file) and the allow check judges against both lists. It gets those names as an argument (`--local-names`), so the operator's
+  file is read once; a names file that cannot be read back refuses the run (`local deny list`). The generated file is a `stage1.*` file, purged at the start
+  and end of a run; the connectors retry removes only what the first attempt wrote, and stage 1 is not started without its settings file (`no stage 1
+  settings file`). The
+  names never reach stdout, stderr or the notifier (counts only); a name that is in a stream's init list can appear in the private ledger, as any init name.
+  **(4) the init-line gate.** While stage 1 runs, `brief init-gate` (python, polling every 0.15 s) reads `run/stage1.jsonl` as it grows; at the FIRST complete
+  `system`/`init` line (a partial last line is never parsed) it applies the audit's own rule through `brief_audit.audit_bytes` (a tool outside the allowlist and
+  `ToolSearch`, or a `permissionMode` that is not default); on drift it prints `drift` and exits 4 (a code and a word that argparse, a schema error or the
+  launcher do not produce). Only that pair makes `brief.sh` write `run/stage1.gate`, send the stage TERM and KILL after `ACE_BRIEF_KILL_GRACE` seconds; then the
+  run goes through the existing refusal path: the full `tools-audit` on the stream as written so far writes the `drift` row, then `brief: tool drift, run
+  refused`, the notifier, exit 2; a stage the gate stopped is not reported as "stage 1 failed" or as a timeout (a marker with a clean audit is `tool audit
+  failed`). With a clean init line the gate ends and the stage goes on as before; with no init line (or none in the first 2,000,000 bytes) the gate gives up when
+  the stage is gone (or after the stage's own limit) and kills nothing; it runs again on the connectors retry. The post-hoc audit stays (a tool can attach after
+  the init line). It stops the stage within about the poll interval (0.15 s) after the gate has started (it starts through the python launcher) when claude prints a drifted init line; whether that is before the first model request on the real binary was not measured.
+- **Linear rename (2026-12-22).** Linear renamed every tool. The allowlist now holds `ListIssues` and `GetCurrentUser` (the list of a user's assigned issues
+  needs that user's id); every other Linear tool in `hooks/brief_connector_tools.txt` is denied by name, and the servers `claude_ai_ChEMBL`,
+  `claude_ai_Clinical_Trials`, `claude_ai_PubMed`, `claude_ai_bioRxiv`, `claude-in-chrome`, `claude-code-remote` and `plugin_claude-platform_docs` whole. Tool
+  names above this line that are in lower case are the names of their date. No run with the new names has been made.
 - **Two stages.** Stage 1 (tools) reads and answers with one JSON digest (`calendar`, `mail`, `issues`). `digest-apply` validates the schema
   (strings capped, control, format and lone-surrogate characters stripped, unknown keys dropped; a brief with other than 3 acts or more than 25
   items in a list is refused, not truncated) and applies the private exclusion list by code; the result is

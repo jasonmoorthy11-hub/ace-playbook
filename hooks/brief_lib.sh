@@ -1,5 +1,5 @@
 # Helpers of hooks/brief.sh, sourced by it (functions only; docs/design/compiler.md 8.x "Brief (as built)"). The caller sets PYB (the python
-# command), HOOKS, RUN (brief_dir/run) and CHILD (the pid of the tracked background step, "" when none) before it calls these.
+# command), HOOKS, RUN (brief_dir/run), CHILD (the pid of the tracked background step, "" when none) and LOCALNAMES before it calls these.
 fail() {   # $1 the reason (stderr, and a `refusal` ledger row, best effort and only a reason of the fixed set), $2 any: a stage timeout, which has its row
   echo "brief: $1" >&2; [ -n "${2:-}" ] || py refusal "$1" > /dev/null 2>&1 || true; exit 1      # py = run_bg: a TERM stops it at once
 }
@@ -10,6 +10,7 @@ run_bg() {   # every long step runs in the background and is waited for: a foreg
 }
 py() { run_bg "${PYB[@]}" -m ace_playbook.compile.brief "$@"; }
 conn() { run_bg "${PYB[@]}" -m ace_playbook.compile.brief_conn "$@"; }      # the connectors check: exit 0 ready, 2 not ready, 1 could not check
+allow_check() { run_bg "${PYB[@]}" -m ace_playbook.compile.brief_allow --allow "$HOOKS/brief_allowed_tools.txt" --deny "$HOOKS/brief_denied_tools.txt" --cwd "$RUN/cwd" ${LOCALNAMES:+--local-names "$LOCALNAMES"}; }      # 0 ok, 2 refused, 1 could not check
 conn_check() { conn "$RUN/stage1.jsonl" --allow "$HOOKS/brief_allowed_tools.txt" > "$RUN/res_conn.json"; }
 ledger_stage() {   # $1 stage name, $2 its stream: one ledger row when the stream holds a result
   py extract "$2" --what rate_limit > "$RUN/rl_first.json" 2>/dev/null
@@ -53,6 +54,21 @@ watch() {   # $1 pid, $2 seconds, $3 grace: TERM the pid when the time is up (an
   kill -TERM "$1" 2> /dev/null || return 0
   : > "$RUN/timed_out"
   for ((i = 0; i < $3; i++)); do kill -0 "$1" 2> /dev/null || return 0; sleep 1; done
+  kill -KILL "$1" 2> /dev/null
+}
+gate_stage() {   # $1 the stage 1 pid. Runs in the background (a subshell): the python init-gate reads $RUN/stage1.jsonl as it grows and, at the first complete
+  # init line that is drift (the audit's rule: a tool outside the allowlist, or a permissionMode that is not default), prints `drift` and exits 4. ONLY
+  # that pair makes THIS shell leave $RUN/stage1.gate, send the stage TERM and KILL after the grace (any other exit, 2 included, kills nothing). The TERM trap
+  # comes first: a TERM to this subshell stops the python gate, so nothing outlives a signal. fd 9 is closed for the python: it never holds the run lock.
+  local g="" i
+  trap 'if [ -n "$g" ]; then kill "$g" 2> /dev/null; wait "$g" 2> /dev/null; fi; exit 0' TERM
+  "${PYB[@]}" -m ace_playbook.compile.brief init-gate "$RUN/stage1.jsonl" --allow "$HOOKS/brief_allowed_tools.txt" --pid "$1" \
+    --limit "$((STAGE_T + GRACE))" > "$RUN/stage1.gateout" 2> /dev/null 9>&- &
+  g=$!
+  wait "$g"; [ "$?" -eq 4 ] && [ "$(cat "$RUN/stage1.gateout" 2> /dev/null)" = drift ] || return 0
+  echo drift > "$RUN/stage1.gate"
+  kill -TERM "$1" 2> /dev/null || return 0
+  for ((i = 0; i < GRACE; i++)); do kill -0 "$1" 2> /dev/null || return 0; sleep 1; done
   kill -KILL "$1" 2> /dev/null
 }
 wait_stage() {   # $1 stage name: wait for the background step in CHILD under the wall-clock watchdog; rc 124 and a ledger row on a timeout

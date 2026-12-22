@@ -678,7 +678,8 @@ tool of Gmail, Google Calendar and Linear that the brief does not need, reads in
 `hooks/brief-settings.json` repeats the list in `permissions.deny` and a test keeps them equal).
 `-p` denies an unlisted tool, but your user-level `permissions.allow` and `defaultMode` still apply inside the run, which is why
 `--permission-mode default` is passed and every unneeded connector tool is denied by name. `hooks/brief_connector_tools.txt` is a dated
-snapshot of the connector tool names seen on 2026-10-22 (re-diffed 2026-10-29 for Linear `prepare_file_upload`, 2026-11-02 for Linear `whoami`) and a
+snapshot of the connector tool names seen on 2026-10-22 (re-diffed 2026-10-29 for Linear `prepare_file_upload`, 2026-11-02 for Linear `whoami`, 2026-12-06, and 2026-12-22 when Linear renamed every tool: of
+Linear the brief reads only `ListIssues` and `GetCurrentUser`) and a
 test checks each is allowed or denied; refresh it by hand when a connector
 adds tools. A connector tool added after the snapshot, and any user-scope MCP server that is not in it, is NOT stopped by `--tools` (it
 controls built-ins only) or `--allowedTools` (it only adds allows): the default mode and `-p` deny it only when no user-level
@@ -693,8 +694,32 @@ notification, the digest is discarded and stage 2 never starts, a ledger row `dr
 letters, digits, `_`, `.` and `-` (not starting with `-`, at most 100 characters) that is on the allowlist, in the connector snapshot, a
 built-in name or in the init list; every other name is counted (`unknown_tools` in the stage row, the pseudo-name `unknown` in the drift
 row) and never echoed, so injected mail text cannot reach a file, the notification or the terminal through a made-up tool name. A call
-block (`tool_use`, `server_tool_use`, `mcp_tool_use`) whose name is not a string refuses the run as `unparseable`. A tool name that appears
+block (`tool_use`, `server_tool_use`, `mcp_tool_use`) whose name is not a string, or an init `tools` list with an entry that is not a string, refuses the run
+as `unparseable`. A tool name that appears
 only as text inside a parsed line (an allowed tool's input, a mail body) is data; only lines that are not JSON objects are scanned raw.
+Further checks run (see `docs/design/compiler.md` 8.x). The audit also refuses an init event whose `permissionMode` is not `default` (drift
+name `permission_mode`); `permissionMode` is unmeasured: nothing in this repository shows a real init line that carries the field. If the installed binary omits or renames it, every run is refused as `permission_mode`; after installing, check one kept real stream (`ACE_BRIEF_KEEP=1 hooks/brief.sh --force`, then read `run/stage1.jsonl` before the next run purges it). The check is not weakened for that. Before any model call `brief.sh` reads your user (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`), the run
+directory's project and the managed settings (the macOS path under `/Library/Application Support/ClaudeCode/`, plus `$ACE_BRIEF_MANAGED_SETTINGS` when it
+is set) and refuses the run (`brief: user allow outside the brief lists, run refused`) when an allow rule in those files could open a connector tool outside
+the lists, so a server-wide Gmail, Calendar or Linear allow now stops the brief. An allow rule that is not an `mcp__` name must be a plain tool name (letters,
+digits, `_`, at most one trailing `*`) before any `(`. The check runs again before the connectors retry, and a relative `$CLAUDE_CONFIG_DIR` fails it. It does NOT read the `--settings` file itself (hooks/brief-settings.json, checked in), `managed-settings.d/` drop-in files, MDM or plist managed preferences, server-managed (remote) settings, the legacy per-project `allowedTools` in `~/.claude.json`, and settings that a plugin provides. The list of places Claude Code may take allow rules from is from its documentation and from notes, not from a measurement on this machine. An init-line gate stops
+stage 1 when claude prints a drifted init line (it was refused after the whole stage before); It stops the stage within about the poll interval (0.15 s) after the gate has started (it starts through the python launcher) when claude prints a drifted init line; whether that is before the first model request on the real binary was not measured.
+
+**Your own connector names (operator-local deny list).** A connector whose server name carries an account suffix (a second Drive, say) is yours: its
+name does not belong in the public repository, and the checked-in deny file cannot name it. Put it in `<brief_dir>/denied_local.txt` (`brief_dir` is
+`data_dir/brief`, or `python -m ace_playbook.compile.brief conf brief_dir`); the strict list format of the checked-in files applies: a line is blank, a
+full-line `#` comment, or one name, `mcp__<server>` or `mcp__<server>__<tool>`. Example (a fake name):
+
+    # my second Drive account
+    mcp__claude_ai_Google_Drive_FAKEACCT
+
+The file is optional. Without it nothing changes. With it, stage 1 gets those names in `--disallowedTools` and in a generated copy of
+`hooks/brief-settings.json` (`run/stage1.settings.json`, mode 0600, removed with the stream), and the allow check treats them as denied (so a user-level
+`mcp__claude_ai_Google_Drive_FAKEACCT` or `mcp__claude_ai_Google_Drive_FAKEACCT__*` allow is no longer refused; the prefix form `...FAKEACCT*` always is). The
+run is refused before any model call (`brief: local deny list`, exit 1, a ledger row) when the file is not a regular file (a symlink is not), is over 100000
+bytes, does not parse, holds no name, holds a name of another form, or names a tool on `hooks/brief_allowed_tools.txt` (or the whole server of one). Find the server name in the `drift`
+row of `brief_ledger.jsonl` after a refusal: it lists the init names. The names are never printed to the terminal or the notification.
+
 **Not yet observed:** the init tool list under `--tools ToolSearch` has not been seen on a real run. If it lists built-ins or other
 tools the audit refuses every run; the first real `brief.sh --force` is the acceptance test. Read the summary line (it shows the size of
 the init list and which tools drifted) and the `drift` row of `brief_ledger.jsonl`, then decide whether to tighten the scope or to

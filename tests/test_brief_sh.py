@@ -34,7 +34,8 @@ class World:
         self.dir = tmp_path / "brief"
         self.env = {"HOME": str(tmp_path / "home"), "PATH": f"{self.bin}:{os.environ['PATH']}", "ACE_PLAYBOOK_CONFIG": str(self.conf),
                     "ACE_BRIEF_CLAUDE": str(FAKE), "ACE_FAKE_DIR": str(self.fake), "ANTHROPIC_API_KEY": "FAKE-key", "CLAUDECODE": "1",
-                    "ACE_BRIEF_NOTIFIER": str(notifier)}
+                    "ACE_BRIEF_NOTIFIER": str(notifier), "ACE_BRIEF_MANAGED_SETTINGS": str(tmp_path / "no-managed-settings.json"),
+                    "ACE_BRIEF_TEST_NO_REAL_MANAGED": "1"}      # the variable above only ADDS a file; this switch keeps the real one unread
 
     def set_answers(self, digest=None, brief=None):
         (self.fake / "digest.json").write_text(digest if isinstance(digest, str) else json.dumps(digest or bs.digest()))
@@ -63,8 +64,8 @@ def mode(path):
 def test_the_script_is_executable_and_its_syntax_parses():
     assert os.access(SCRIPT, os.X_OK) and os.access(FAKE, os.X_OK)
     lib = ROOT / "hooks" / "brief_lib.sh"
-    assert all(subprocess.run(["bash", "-n", str(f)]).returncode == 0 for f in (SCRIPT, lib)) and len(SCRIPT.read_text().splitlines()) <= 120
-    assert len(lib.read_text().splitlines()) <= 80
+    assert all(subprocess.run(["bash", "-n", str(f)]).returncode == 0 for f in (SCRIPT, lib)) and len(SCRIPT.read_text().splitlines()) <= 175
+    assert len(lib.read_text().splitlines()) <= 100      # raised from 120 and 80 for the allow check and the init-line gate (D-118 follow-up)
 
 
 def test_a_forced_run_writes_page_json_ledger_and_state_with_private_modes(w):
@@ -319,6 +320,14 @@ def slow_py(w, step):
     return str(script)
 
 
+def after_step(w, match, bash):
+    """A python wrapper (ACE_BRIEF_PY): every step runs for real; when its arguments hold `match`, `bash` runs after it and the step's exit code is kept."""
+    script = w.tmp / "afterstep"
+    script.write_text(f'#!/bin/bash\nuv run --quiet --project "{ROOT}" python "$@"; rc=$?\nif [[ " $* " == *" {match} "* ]]; then\n{bash}\nfi\nexit "$rc"\n')
+    script.chmod(0o755)
+    return str(script)
+
+
 @pytest.mark.parametrize("step", ["digest-apply", "extract", "ledger", "render", "state-mark"])
 def test_a_signal_during_a_python_step_is_not_deferred_until_the_step_ends(w, step):
     proc = start(w, ACE_BRIEF_PY=slow_py(w, step))
@@ -406,7 +415,7 @@ def test_a_new_connector_tool_in_the_init_list_refuses_the_run_discards_the_dige
 
 
 def test_a_clean_init_list_of_allowed_tools_proceeds_and_prints_no_summary(w):
-    p = w.run("--force", ACE_FAKE_INIT_TOOLS="ToolSearch,mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Linear__list_issues")
+    p = w.run("--force", ACE_FAKE_INIT_TOOLS="ToolSearch,mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Linear__ListIssues")
     assert p.returncode == 0 and (w.dir / "brief.html").exists() and not any("drift" in r for r in w.ledger()) and "init" not in p.stdout + p.stderr
 
 
