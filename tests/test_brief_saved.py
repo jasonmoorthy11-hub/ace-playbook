@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import pytest
 
 from ace_playbook.compile import brief
 
-from .test_brief_sh import SCRIPT, World, after_step, free, raw_left, slow_py, start, wait_for
+from .test_brief_sh import SCRIPT, World, after_step, alive, free, raw_left, slow_py, start, wait_for
 from .test_brief_local import RETRY
 
 SID = "0f8b6a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b"
@@ -73,7 +74,7 @@ def test_delete_removes_the_files_and_the_empty_folders_and_nothing_of_another_s
     assert (cfg / "projects" / "-tmp-run-cwd").is_dir() and (cfg / "projects" / "-elsewhere").is_dir()
 
 
-def test_only_what_lies_directly_in_tool_results_is_deleted(tmp_path, cfg, capsys):
+def test_only_what_lies_directly_in_tool_results_is_deleted_and_a_subfolder_left_there_is_exit_1(tmp_path, cfg, capsys):
     mine = plant(cfg)
     nested = mine.parent / "sub" / "deep.txt"
     nested.parent.mkdir()
@@ -83,9 +84,26 @@ def test_only_what_lies_directly_in_tool_results_is_deleted(tmp_path, cfg, capsy
     target = tmp_path / "target.txt"
     target.write_text("KEPT")
     (mine.parent / "link").symlink_to(target)
-    assert verb(capsys, stream(tmp_path), "--delete") == (0, counts(2, 2))                # the file and the link, not the link's target
+    assert verb(capsys, stream(tmp_path)) == (0, counts(2, 0))                            # counting says nothing about what is left
+    assert verb(capsys, stream(tmp_path), "--delete") == (1, counts(2, 2))                # the file and the link, not the link's target
     assert not mine.exists() and not (mine.parent / "link").is_symlink()
     assert [p.read_text() for p in (nested, beside, target)] == ["KEPT"] * 3
+    nested.unlink()
+    nested.parent.rmdir()
+    assert verb(capsys, stream(tmp_path), "--delete") == (0, counts(0, 0))                # the file beside `tool-results` is no failure
+    assert beside.read_text() == "KEPT" and not mine.parent.exists()
+
+
+def test_a_tool_results_folder_that_goes_during_the_deletion_is_not_a_failure(tmp_path, cfg, capsys, monkeypatch):
+    mine = plant(cfg)
+    real = os.unlink
+
+    def takes_the_folder_too(name, *, dir_fd):
+        real(name, dir_fd=dir_fd)
+        mine.parent.rmdir()
+
+    monkeypatch.setattr(os, "unlink", takes_the_folder_too)
+    assert verb(capsys, stream(tmp_path), "--delete") == (0, counts(1, 1)) and not mine.parent.exists()
 
 
 @pytest.mark.parametrize("level", ["tool-results", "id", "project"])
@@ -165,12 +183,40 @@ def test_a_file_that_cannot_be_deleted_is_exit_1_and_the_others_are_still_delete
     assert stuck.exists()
 
 
+def by_hand(tmp_path, path):
+    """The verb as a process of its own, `--delete` on the stream `path`, with the test's home folder."""
+    return subprocess.run(["uv", "run", "--quiet", "python", "-m", "ace_playbook.compile.brief", "saved-results", str(path), "--delete"],
+                          capture_output=True, text=True, cwd=SCRIPT.parent.parent, timeout=60,
+                          env={"PATH": os.environ["PATH"], "HOME": str(tmp_path / "home")})
+
+
 def test_the_verb_prints_no_name_and_no_path(tmp_path, cfg):
     plant(cfg, name="secret-name.txt")
-    p = subprocess.run(["uv", "run", "--quiet", "python", "-m", "ace_playbook.compile.brief", "saved-results", str(stream(tmp_path)), "--delete"],
-                       capture_output=True, text=True, cwd=SCRIPT.parent.parent, timeout=60,
-                       env={"PATH": os.environ["PATH"], "HOME": str(tmp_path / "home")})
+    p = by_hand(tmp_path, stream(tmp_path))
     assert (p.returncode, p.stdout, p.stderr) == (0, counts(1, 1), "")
+
+
+@NOT_ROOT
+def test_a_stream_that_cannot_be_read_is_exit_1_with_no_path_and_no_traceback(tmp_path, cfg, capsys):
+    mine, path = plant(cfg), stream(tmp_path)
+    path.chmod(0o000)
+    try:
+        assert verb(capsys, path, "--delete") == (1, counts(0, 0))          # `verb` also asserts an empty stderr
+        p = by_hand(tmp_path, path)
+        assert (p.returncode, p.stdout, p.stderr) == (1, counts(0, 0), "")
+    finally:
+        path.chmod(0o600)
+    assert mine.exists()
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", None], ids=["not-json", "not-an-object", "named-but-missing"])
+def test_a_broken_config_file_does_not_keep_the_saved_results_on_disk(tmp_path, cfg, capsys, monkeypatch, text):
+    conf = tmp_path / "broken.json"
+    if text is not None:
+        conf.write_text(text)
+    monkeypatch.setenv("ACE_PLAYBOOK_CONFIG", str(conf))
+    mine = plant(cfg)
+    assert verb(capsys, stream(tmp_path), "--delete") == (0, counts(1, 1)) and not mine.exists()
 
 
 # ------------------------------------------------------------------ hooks/brief.sh
@@ -210,6 +256,69 @@ def test_the_retry_deletes_the_first_attempts_saved_result_before_its_stream_goe
     p = w.run("--force", ACE_FAKE_SAVED_RESULT="stage1", **RETRY)
     assert (p.returncode, p.stderr) == (0, "") and saved(w, nth=1) != saved(w, nth=2)
     assert gone(saved(w, nth=1)) and gone(saved(w, nth=2))
+
+
+def test_with_keep_the_retry_still_deletes_the_first_attempts_saved_result(w):
+    p = w.run("--force", ACE_FAKE_SAVED_RESULT="stage1", ACE_BRIEF_KEEP="1", **RETRY)
+    one, two = saved(w, nth=1), saved(w, nth=2)
+    assert (p.returncode, p.stderr) == (0, "") and gone(one) and two.exists()          # the kept stream names the second attempt only
+
+
+# SIGQUIT back to its default: a test run started in the background ignores it, and a shell cannot trap what was ignored when it started
+QUIT_DEFAULT = [sys.executable, "-c", "import os, signal, sys; signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])"]
+
+
+def start_quittable(w, **env):
+    """`start` in a process group of its own, with SIGQUIT at its default, as under a terminal."""
+    return subprocess.Popen([*QUIT_DEFAULT, str(SCRIPT), "--force"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=w.tmp,
+                            start_new_session=True, env={**w.env, **env})
+
+
+def test_a_quit_from_the_terminal_stops_claude_and_deletes_the_stream_and_the_saved_result(w):
+    proc = start_quittable(w, ACE_FAKE_SAVED_RESULT="stage1", ACE_FAKE_AFTER_INIT_SLEEP="30")
+    path = saved(w)
+    wait_for(w.dir / "run" / "stage1.jsonl")
+    claude = int((w.fake / "pid_stage1").read_text())
+    os.kill(claude, signal.SIGQUIT)
+    time.sleep(0.3)
+    assert alive(claude) and path.exists()             # the stage is a background job: QUIT does not reach it, the TERM of the stop does
+    os.killpg(proc.pid, signal.SIGQUIT)                # Ctrl-\
+    out, err = proc.communicate(timeout=60)
+    time.sleep(0.3)
+    assert (proc.returncode, err) == (131, "") and not alive(claude) and gone(path) and raw_left(w) == [] and free(w)
+
+
+def test_a_quit_while_a_term_is_stopping_the_run_changes_nothing(w):
+    proc = start_quittable(w, ACE_FAKE_SAVED_RESULT="stage1", ACE_FAKE_AFTER_INIT_SLEEP="30", ACE_FAKE_IGNORE_TERM="1", ACE_BRIEF_KILL_GRACE="3")
+    path = saved(w)
+    wait_for(w.dir / "run" / "stage1.jsonl")
+    proc.send_signal(signal.SIGTERM)
+    time.sleep(1)                                      # the handler is waiting out the grace
+    proc.send_signal(signal.SIGQUIT)
+    proc.communicate(timeout=60)
+    assert proc.returncode == 143 and gone(path) and raw_left(w) == [] and free(w)
+
+
+def test_a_quit_during_the_cleanup_of_a_finished_run_does_not_cut_it_short(w):
+    proc = start_quittable(w, ACE_FAKE_SAVED_RESULT="stage1", ACE_BRIEF_PY=after_step(w, "saved-results", f'touch "{w.tmp}/deleting"; sleep 2'))
+    for _ in range(300):
+        if (w.tmp / "deleting").exists():
+            break
+        time.sleep(0.1)
+    assert (w.tmp / "deleting").exists() and "stage1.jsonl" in raw_left(w)          # the cleanup is at its deletion, the streams still there
+    proc.send_signal(signal.SIGQUIT)
+    out, err = proc.communicate(timeout=60)
+    assert (proc.returncode, err) == (0, "") and gone(saved(w)) and raw_left(w) == [] and free(w)
+
+
+def test_a_result_saved_after_the_signal_arrived_is_deleted_too(w):
+    proc = start(w, ACE_FAKE_SAVED_RESULT="stage1", ACE_FAKE_SAVED_ON_TERM="1", ACE_FAKE_AFTER_INIT_SLEEP="4")
+    wait_for(w.dir / "run" / "stage1.jsonl")
+    assert not (w.fake / "saved_stage1_1").exists()                                  # nothing is saved yet
+    proc.send_signal(signal.SIGTERM)
+    out, err = proc.communicate(timeout=60)
+    assert (proc.returncode, err) == (143, "") and (w.fake / "reached_stage1_1").exists()          # the fake saved, and went on
+    assert gone(saved(w)) and raw_left(w) == [] and free(w)
 
 
 def test_a_term_deletes_the_saved_result(w):
@@ -252,6 +361,23 @@ def test_a_failed_deletion_prints_one_line_still_deletes_the_rest_and_keeps_the_
         assert p.returncode == code and p.stderr.count(LINE) == 1 and str(w.tmp) not in p.stderr and path.exists() and raw_left(w) == []
         if last is not None:
             assert p.stderr == last + LINE
+    finally:
+        path.parent.chmod(0o700)
+
+
+@NOT_ROOT
+def test_a_closed_stderr_does_not_keep_the_streams_of_a_run_whose_deletion_failed(w):
+    """The failure line comes after the rm: writing it to a pipe that nobody reads kills the shell (SIGPIPE)."""
+    read, write = os.pipe()
+    os.close(read)
+    try:
+        p = subprocess.run([str(SCRIPT), "--force"], stdout=subprocess.DEVNULL, stderr=write, cwd=w.tmp, timeout=120,
+                           env={**w.env, "ACE_FAKE_SAVED_RESULT": "stage1", "ACE_FAKE_SAVED_LOCKED": "1"})
+    finally:
+        os.close(write)
+    path = saved(w)
+    try:
+        assert p.returncode == -signal.SIGPIPE and path.exists() and raw_left(w) == [] and free(w)      # the line was tried, after the rm
     finally:
         path.parent.chmod(0o700)
 

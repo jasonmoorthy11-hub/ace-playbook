@@ -22,7 +22,9 @@ anything is answered, as the real binary is believed to do (not measured). Every
 $ACE_FAKE_SAVED_RESULT (stage names, comma separated) makes a call of those stages save a fake tool result, before it prints anything, as
 <config dir>/projects/<cwd with `-` for every other character>/<session id>/tool-results/fake-result.txt (0600; the config dir is
 $CLAUDE_CONFIG_DIR, else $HOME/.claude), and write that path to `saved_<stage>_<n>` in $ACE_FAKE_DIR (n = the stage 1 call number, 0 for stage
-2); $ACE_FAKE_SAVED_LOCKED makes that `tool-results` folder 0500, so the file cannot be deleted. Synthetic data only.
+2); $ACE_FAKE_SAVED_LOCKED makes that `tool-results` folder 0500, so the file cannot be deleted. $ACE_FAKE_SAVED_ON_TERM saves it not at the
+start but 0.5 s after a SIGTERM, which this call then survives: it goes on with what it was doing (with $ACE_FAKE_AFTER_INIT_SLEEP, the rest of that sleep
+and of the stream). Synthetic data only.
 """
 
 import json
@@ -74,16 +76,31 @@ servers = CONNECTED if override is None else json.loads(override)
 mode_text = os.environ.get("ACE_FAKE_PERMISSION_MODE", '"default"')
 init_tools = os.environ.get("ACE_FAKE_INIT_TOOLS_SECOND") if nth == 2 and "ACE_FAKE_INIT_TOOLS_SECOND" in os.environ else os.environ.get("ACE_FAKE_INIT_TOOLS", "")
 session = str(uuid.uuid4())
-if stage in os.environ.get("ACE_FAKE_SAVED_RESULT", "").split(","):
+
+
+def save_result():
     base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path(os.environ["HOME"]) / ".claude")
     folder = base / "projects" / re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()) / session / "tool-results"
-    folder.mkdir(mode=0o700, parents=True)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     saved = folder / "fake-result.txt"
     saved.write_text("FAKE-SAVED-RESULT")
     saved.chmod(0o600)
     (root / f"saved_{stage}_{nth}").write_text(str(saved))
     if os.environ.get("ACE_FAKE_SAVED_LOCKED"):
         folder.chmod(0o500)
+
+
+def on_term(signum, frame):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)      # brief.sh may send it twice (by pid and by parent)
+    time.sleep(0.5)
+    save_result()
+
+
+if stage in os.environ.get("ACE_FAKE_SAVED_RESULT", "").split(","):
+    if os.environ.get("ACE_FAKE_SAVED_ON_TERM"):
+        signal.signal(signal.SIGTERM, on_term)
+    else:
+        save_result()
 init = {"type": "system", "subtype": "init", "session_id": session, "model": argv[argv.index("--model") + 1], "mcp_servers": servers if stage == "stage1" else [],
         "tools": [t for t in init_tools.split(",") if t], **({} if mode_text == "absent" else {"permissionMode": json.loads(mode_text)})}
 events = [] if os.environ.get("ACE_FAKE_NO_INIT") else [init]

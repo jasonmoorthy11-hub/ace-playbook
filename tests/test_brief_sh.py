@@ -373,7 +373,7 @@ def test_a_live_stage_keeps_the_run_locked_even_if_only_the_script_is_killed(w):
 def test_cleanup_ignores_further_signals_and_a_signal_also_stops_every_child_of_the_shell():
     text = SCRIPT.read_text()
     cleanup = text[text.index("cleanup() {"):text.index("on_signal() {")]
-    assert cleanup.splitlines()[1].strip().startswith("trap '' TERM INT HUP")              # the first line: a signal cannot cut the purge short
+    assert cleanup.splitlines()[1].strip().startswith("trap '' TERM INT HUP QUIT")         # the first line: a signal cannot cut the purge short
     handler = text[text.index("on_signal() {"):text.index("trap cleanup EXIT")]
     assert "pkill -TERM -P $$" in handler                                                  # a child started just before CHILD=$! is stopped too
 
