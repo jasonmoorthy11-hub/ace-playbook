@@ -11,7 +11,8 @@ relative `$CLAUDE_CONFIG_DIR` is exit 1: claude runs in another directory and wo
 object, or whose `permissions` (an object) or `permissions.allow` (a list of strings) has another type, is refused: the check cannot say what
 it allows. No model call, no network.
 
-The rule, per allow entry. The entry is cut at its first `(`, then outer Unicode white space and zero-width characters (U+FEFF, U+200B...) are removed.
+The rule, per allow entry. An entry that holds `(` must end with `)` once outer Unicode white space and zero-width characters (U+FEFF, U+200B...)
+are removed, else it is refused (`Bash(ls),mcp__S`). Then the entry is cut at its first `(` and those outer characters are removed.
 A base with `?`, `[`, `]`, `{` or `}` (also after NFKC folding) is refused. An `mcp__` name in its exact lower case: an exact tool `mcp__S__T` is fine when
 it is on the allowlist, or the deny list holds that exact name or the whole server `mcp__S`; a server-wide `mcp__S` or `mcp__S__*` is fine ONLY when the
 deny list holds `mcp__S` (a per-tool deny does not cover a tool added later, so a server-wide allow on Gmail, Google Calendar or Linear is always refused;
@@ -77,6 +78,8 @@ def could_match(base: str) -> bool:
 
 def refused(entry: str, allowed: set, denied: set) -> bool:
     """True when the allow entry could permit an MCP tool that is neither on the allowlist nor covered by the deny list (see the module doc)."""
+    if "(" in entry and not _strip(entry).endswith(")"):
+        return True                                                # `Bash(ls),mcp__x`: something follows the rule that was judged
     base = _base(entry)
     norm = _norm(base)
     if any(c in norm for c in "?[]{}"):

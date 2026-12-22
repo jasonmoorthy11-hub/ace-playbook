@@ -29,7 +29,7 @@ def sets():
 FINE = [READ, WRITE, SLACK, f"{SLACK}__*", f"{SLACK}__post_message", "mcp__claude_ai_Slack__anything_at_all", f"{READ}(query: x)",
         "Bash", "Bash(npm test)", "Bash(rm *)", "Read(~/notes/**)", "WebFetch(domain:example.com)", "Edit", "Read*", "Bash*", "", "(*)", "  Read  ",
         "mcp__claude_ai_Google_Drive", "mcp__plugin_vercel_vercel__deploy", "mcp__easel__chart", "mcp__claude-artifacts", "mcp__claude_ai_Google_Slides__*",
-        "Bash(rm -rf *)", "Bash(mcp__*)", "Read(~/x?)", "Edit(**/*.py)", "WebFetch(domain:mcp.example.test)", "Bash(x) mcp__*", "Read*", "Grep*", "Write*",
+        "Bash(rm -rf *)", "Bash(mcp__*)", "Read(~/x?)", "Edit(**/*.py)", "WebFetch(domain:mcp.example.test)", "Read(x),mcp__y(z)", " Bash(ls) \u200b", "Read*", "Grep*", "Write*",
         "mcp__claude_ai_Slack(a(b)", "Bash(git log:*)", "Read(~/x/**)", "WebFetch(domain:example.test)", f"\u00a0{READ}", f"\ufeff{WRITE}\n", f"\n\t{SLACK}\u2003", f"\u200b{SLACK}__*\u200b", "Bash\u00a0"]
 REFUSED = [
     "mcp__claude_ai_Gmail", "mcp__claude_ai_Gmail__*", "mcp__claude_ai_Gmail*",                 # server-wide on a server the brief reads: never fine
@@ -38,6 +38,8 @@ REFUSED = [
     "mcp__", "mcp__*", "mcp*", "m*", "*", "mc*", "**", "mcp__claude_ai_*", "mcp__claude_ai_Gmail__get_*", "mcp__claude_ai_Gmail__*_thread",
     "mcp__*__send_message", "mcp__x*y", f"{NEW}(anything)", "mcp__claude_ai_Gmail(*)", " mcp__claude_ai_Gmail ", "mcp__claude_ai_Google*",
     "mcp__claude_ai_Gmail__", "mcp__claude_ai_Gmail__*(x)",
+    # an entry that holds `(` must end with `)`
+    "Bash(ls),mcp__claude_ai_Gmail", "mcp__claude_ai_Slack__x(a),mcp__claude_ai_Gmail", "Bash(x) mcp__*", "Bash(", f"{READ}(x) {NEW}",
     f"{SLACK}*", "mcp__claude_ai_Google_Drive*", "mcp__claude_ai_Google_Drive_FAKEACCT", "mcp__claude_ai_Google_Drive_FAKEACCT__*",   # I1: `S*` also matches a twin
     "\ufeffmcp__claude_ai_Gmail", "\u00a0mcp__*", "mcp__*\n", "\u200bmcp__claude_ai_Gmail", "\u2003*\u2003", f"\ufeff{NEW}", f"\n{NEW}\n",   # I2
     "MCP__*", "Mcp__*", "mCP__claude_ai_Gmail", "MCP__claude_ai_Slack", "MCP__claude_ai_Slack__*", "MC*", "M*", "McP*", "mcpx", "Mcp",
