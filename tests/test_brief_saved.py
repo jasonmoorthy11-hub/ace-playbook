@@ -13,7 +13,7 @@ import pytest
 
 from ace_playbook.compile import brief
 
-from .test_brief_sh import SCRIPT, World, after_step, alive, free, raw_left, slow_py, start, wait_for
+from .test_brief_sh import IGNORE_ALRM, SCRIPT, World, after_step, alive, free, raw_left, slow_py, start, wait_for
 from .test_brief_local import RETRY
 
 SID = "0f8b6a2e-1c3d-4e5f-8a9b-0c1d2e3f4a5b"
@@ -392,6 +392,31 @@ def test_a_deletion_that_hangs_after_a_term_is_cut_and_shares_the_grace_with_the
     out, err = proc.communicate(timeout=20)
     assert proc.returncode == 143 and err.endswith(LINE) and time.monotonic() - began < limit and raw_left(w) == [] and free(w)
     assert env or err == LINE          # a KILLed stage also gets bash's own job report first, as before this deletion existed
+
+
+def test_a_deletion_does_not_hold_the_run_lock_when_the_script_is_killed(w):
+    proc = subprocess.Popen([str(SCRIPT), "--force"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=w.tmp,
+                            env={**w.env, "ACE_BRIEF_PY": slow_py(w, "saved-results"), "ACE_BRIEF_KILL_GRACE": "60"})
+    pid = int(wait_for(w.tmp / "pystep.pid"))          # the deletion at the end of a run; its alarm is 60 s away
+    try:
+        assert not free(w)                             # the script holds the lock
+        proc.kill()
+        proc.wait(timeout=30)
+        assert alive(pid) and free(w)                  # the deletion goes on, and the next run is not turned away
+    finally:
+        os.kill(pid, signal.SIGKILL)
+
+
+def test_a_launcher_that_left_sigalrm_ignored_does_not_stop_a_hanging_deletion_from_being_cut(w):
+    """An ignored signal survives exec, so the deletion's perl resets SIGALRM before it sets the alarm."""
+    proc = subprocess.Popen([*IGNORE_ALRM, str(SCRIPT), "--force"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=w.tmp,
+                            env={**w.env, "ACE_BRIEF_PY": slow_py(w, "saved-results"), "ACE_BRIEF_KILL_GRACE": "3"})
+    wait_for(w.tmp / "pystep.pid")
+    try:
+        out, err = proc.communicate(timeout=25)          # a grace of 3 s cuts both deletions; uncut, each python sleeps 30 s
+    finally:
+        proc.kill()                                      # nothing to do for a run that ended
+    assert (proc.returncode, err) == (0, LINE) and raw_left(w) == [] and free(w)
 
 
 def test_python_is_not_started_for_a_missing_or_empty_stream(w):

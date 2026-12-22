@@ -309,11 +309,12 @@ def test_a_signal_kills_the_claude_child_removes_the_raw_files_and_the_lock_and_
     assert raw_left(w) == []
 
 
-def slow_py(w, step):
+def slow_py(w, step, deaf=False):
     """A python wrapper (ACE_BRIEF_PY): at the given brief verb it runs, under `uv run` like the real step, a python that records its pid and
-    sleeps 30 s; for every other verb it runs the real thing."""
+    sleeps 30 s (`deaf`: it ignores SIGTERM); for every other verb it runs the real thing."""
     script = w.tmp / "slowpy"
-    nap = f"import os, time; open('{w.tmp}/pystep.pid', 'w').write(str(os.getpid())); time.sleep(30)"
+    ignore = "signal.signal(signal.SIGTERM, signal.SIG_IGN); " if deaf else ""
+    nap = f"import os, signal, time; {ignore}open('{w.tmp}/pystep.pid', 'w').write(str(os.getpid())); time.sleep(30)"
     script.write_text(f'#!/bin/bash\nif [[ " $* " == *" {step} "* ]]; then exec uv run --quiet --project "{ROOT}" python -c "{nap}"; fi\n'
                       f'exec uv run --quiet --project "{ROOT}" python "$@"\n')
     script.chmod(0o755)
@@ -376,6 +377,44 @@ def test_cleanup_ignores_further_signals_and_a_signal_also_stops_every_child_of_
     assert cleanup.splitlines()[1].strip().startswith("trap '' TERM INT HUP QUIT")         # the first line: a signal cannot cut the purge short
     handler = text[text.index("on_signal() {"):text.index("trap cleanup EXIT")]
     assert "pkill -TERM -P $$" in handler                                                  # a child started just before CHILD=$! is stopped too
+
+
+def traps_run(sig, in_cleanup, keep=""):
+    """brief.sh's own `cleanup`, `on_signal` and trap lines, run by bash with a `purge` that only says so. The shell raises the signal itself, so it
+    lands at one exact point: in the body of the run, or inside the EXIT trap before `cleanup`'s first line."""
+    text = SCRIPT.read_text()
+    traps = text[text.index("cleanup() {"):text.index('\nFORCE=""')]
+    if in_cleanup:
+        traps = traps.replace("\n", f"\n  kill -{sig.name[3:]} $$\n", 1)
+    body = "" if in_cleanup else f"kill -{sig.name[3:]} $$\n"
+    script = f'set -u -o pipefail\nCHILD=""\npurge() {{ echo purged; }}\n{traps}\n{body}exit 0\n'
+    return subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True, timeout=30, env={**os.environ, "ACE_BRIEF_KEEP": keep},
+                          preexec_fn=lambda: signal.signal(sig, signal.SIG_DFL))          # a background test run ignores INT and QUIT
+
+
+@pytest.mark.parametrize("in_cleanup", [False, True], ids=["during-the-run", "as-the-cleanup-starts"])
+@pytest.mark.parametrize("sig, code", [(signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129), (signal.SIGQUIT, 131)])
+def test_a_signal_runs_the_cleanup_exactly_once_wherever_it_lands(sig, code, in_cleanup):
+    p = traps_run(sig, in_cleanup)
+    assert (p.returncode, p.stdout, p.stderr) == (code, "purged\n", "")
+    p = traps_run(sig, in_cleanup, keep="1")
+    assert (p.returncode, p.stdout, p.stderr) == (code, "", "")
+
+
+def test_a_helper_of_the_script_that_ignores_term_does_not_hold_the_stop_past_the_grace(w):
+    """Not the stage: the init-line gate, here with a python that ignores TERM, which the gate's shell waits for. The handler's `pkill -KILL`
+    ends that shell; without it the script's `wait` lasts as long as the python does."""
+    proc = start(w, ACE_BRIEF_PY=slow_py(w, "init-gate", deaf=True), ACE_FAKE_AFTER_INIT_SLEEP="30", ACE_BRIEF_KILL_GRACE="2")
+    pid = int(wait_for(w.tmp / "pystep.pid"))
+    wait_for(w.dir / "run" / "stage1.jsonl")
+    try:
+        began = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=60)
+        assert proc.returncode == 143 and time.monotonic() - began < 15 and raw_left(w) == [] and free(w)
+    finally:
+        if alive(pid):                      # the gate's python itself is a grandchild: nothing of the script reaches it
+            os.kill(pid, signal.SIGKILL)
 
 
 def test_a_stage_that_outlasts_the_watchdog_is_stopped_and_logged_as_a_timeout(w):
