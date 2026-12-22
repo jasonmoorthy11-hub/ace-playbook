@@ -678,7 +678,8 @@ Not known: this was seen once, on 2026-11-09, and the size over which a result i
 not see the content of a saved result. Before `brief.sh` deletes a stage stream it runs
 `python -m ace_playbook.compile.brief saved-results <stream> --delete`: the session ids are the `session_id` of the stream's `system/init`
 events (full lower-case UUIDs only), and only regular files and symlinks directly in `projects/*/<id>/tool-results/` are deleted, then the
-empty `tool-results` and `<id>` folders; a symlinked project, `<id>` or `tool-results` folder is not followed. It runs at the start of a run
+empty `tool-results` and `<id>` folders; a symlinked project, `<id>` or `tool-results` folder is not followed. Anything else left in
+`tool-results` (a subfolder, say) counts as a failed deletion. It runs at the start of a run
 (a killed run left its stream), before the connectors retry and when the script exits, also on a signal; with `ACE_BRIEF_KEEP` the exit keeps
 them, as it keeps the streams. It has `ACE_BRIEF_KILL_GRACE` seconds (10) for both streams; after a signal, what the stop left of them, at
 least 1 s. A deletion that fails or is cut prints `brief: saved results could not be deleted`, everything else is still deleted and the exit
@@ -768,9 +769,9 @@ a ledger row `{ts, stage: "run", refused: <reason>}` (the reason is one of a fix
 rows; the quiet
 exits leave none), and `status` shows the newest of these three kinds: `last refusal: tool drift 2h`, `stage1 timeout 1d`, `digest refused 5m` or `none`.
 
-The raw streams of a run hold mail the exclusion list has not seen, so `brief.sh` deletes them when it exits, also on SIGTERM, SIGINT or
-SIGHUP (exit 143, 130 and 129), which also stop the running `claude` or python step at once (every step runs in the background and is
-waited for, so the signal is not deferred). The handler ignores further signals first, so a burst of them cannot skip the purge, and it
+The raw streams of a run hold mail the exclusion list has not seen, so `brief.sh` deletes them when it exits, also on SIGTERM, SIGINT,
+SIGHUP or SIGQUIT (Ctrl-\), with exit 143, 130, 129 and 131. Each of these also stops the running `claude` or python step at once (every step
+runs in the background and is waited for, so the signal is not deferred). The handler ignores further signals first, so a burst of them cannot skip the purge, and it
 waits at most `ACE_BRIEF_KILL_GRACE` seconds for the children before it SIGKILLs them (a stage that ignores TERM cannot hold it). The saved
 results of a stream are deleted before the stream (see Saved results above). A SIGKILL
 cannot be caught: it leaves the raw files, and the next run deletes them first thing

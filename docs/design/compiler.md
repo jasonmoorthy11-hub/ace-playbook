@@ -1857,7 +1857,8 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   `_unknown_tools`, the count of the others), `ledger <before> <after> <stage> <result>`,
   `state-mark` (writes `brief_state.json`: `last_brief`, `needs_you_count`), `tools-audit <stream> --allow <file>` (exit 2 on drift),
   `saved-results <stream> [--delete]` (`compile/brief_saved.py`, see **Saved results**; prints `{"files": N, "deleted": N}`, never a name or a
-  path; exit 1 when a found file could not be deleted or the config dir is unusable; it does not read the playbook config),
+  path; exit 1 when a found file could not be deleted, a `tool-results` folder is not empty after `--delete`, or the stream, the config dir or a
+  folder cannot be read; it does not read the playbook config, and an error message of the system, which would hold a path, is not printed),
   `brief_conn <stream> --allow <file>` (its own module; exit 2 when not ready: a read connector that was neither `connected` in the first init
   event nor answered a call -- a tool_use of it whose tool_result, matched by `tool_use_id`, is not an error (`is_error` absent, null or
   false); one not `connected` at init and ready by such a call is listed in `late` -- or no connector call), `timeout-mark
@@ -1880,11 +1881,15 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   has no file tool, so it may not see the content of a saved result. `saved-results` takes the ids from `system`/`init` events only (a model
   writes the other events), full lower-case UUIDs only; it looks at `projects/*/<id>/tool-results/` and nothing else, does not follow a
   symlinked project, `<id>` or `tool-results` folder (the config dir and `projects` may be symlinks), deletes only regular files and symlinks
-  directly inside, then removes the empty `tool-results` and `<id>` folders with rmdir. A missing stream or one with no init event gives zero
-  and exit 0. `brief.sh` (`drop_saved` in `brief_lib.sh`) runs it with `--delete` for a non-empty `stage1.jsonl` and `stage2.jsonl` before it
-  deletes them: at the start of a run, before the retry and at exit, also after TERM, INT or HUP; `ACE_BRIEF_KEEP` keeps them at exit. One
-  `perl` alarm budget covers both streams (`ACE_BRIEF_KILL_GRACE`; after a signal what the stop left of it, at least 1 s). A failure prints
-  `brief: saved results could not be deleted`, the rest is still deleted and the exit code stays; the stream is gone, so nothing retries.
+  directly inside, then removes the empty `tool-results` and `<id>` folders with rmdir. With `--delete`, anything still in `tool-results`
+  afterwards (a subfolder, say) is a failure; a folder that is already gone is not, nor is something beside it in the `<id>` folder. A
+  missing stream or one with no init event gives zero and exit 0. `brief.sh` (`drop_saved` in `brief_lib.sh`) runs it with `--delete` for a non-empty `stage1.jsonl` and `stage2.jsonl` before it
+  deletes them: at the start of a run, before the retry and at exit, also after TERM, INT, HUP or QUIT; `ACE_BRIEF_KEEP` keeps them at exit. One
+  `perl` alarm budget covers both streams (`ACE_BRIEF_KILL_GRACE`; after a signal what the stop left of it, at least 1 s). The alarm is set on
+  the `uv run` that starts the python verb; its python child stops with it (measured with uv 0.13.1 on macOS, 2026-12-22: 13 of 13 cut runs; no
+  other uv version or system was measured). A failure prints `brief: saved results could not be deleted`, the rest is still deleted and the exit
+  code stays; the stream is gone, so nothing retries. The line is printed after the files are removed: with a closed stderr, writing it ends the
+  shell (SIGPIPE).
 - **Files** in `brief_dir` (0700): `brief.html`, `brief.json`, `brief_state.json`, `brief_ledger.jsonl` (O_APPEND, locked, 0600), `run/` with
   `digest_clean.json`; the raw streams and the unfiltered digest are deleted when the run ends, also on a signal (the `claude` child is killed first),
   and no session transcript is written (saved tool results: see **Saved results**). The ledger row is `{ts, stage, model, cost_usd,
@@ -1907,8 +1912,9 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   stage also runs under `perl -e '$SIG{ALRM} = "DEFAULT"; alarm shift; exec @ARGV'` with both times added, so a stage orphaned by a SIGKILL of
   the script dies alone (the perl resets SIGALRM first: a launcher may have left it ignored, and an ignored signal survives `exec`).
   Every step (the `claude` stages and each python verb) runs in the background and is waited for so a
-  SIGTERM, SIGINT or SIGHUP stops it at once (exit 143, 130, 129); the handler also stops every child of the shell (`pkill -TERM -P $$`), since a
-  child started just before `CHILD=$!` is not yet tracked, and the handler and `cleanup` ignore further signals first so the purge cannot be
+  SIGTERM, SIGINT, SIGHUP or SIGQUIT (Ctrl-\) stops it at once (exit 143, 130, 129, 131). A background job of the script starts with SIGINT and
+  SIGQUIT ignored, so it is the handler's TERM and KILL that stop it, not the signal itself; the handler also stops every child of the shell
+  (`pkill -TERM -P $$`), since a child started just before `CHILD=$!` is not yet tracked, and the handler and `cleanup` ignore further signals first so the purge cannot be
   cut short. The stop is bounded: the handler polls up to `ACE_BRIEF_KILL_GRACE` seconds for the children to end, then `kill -KILL`s the tracked
   child and `pkill -KILL -P $$`, so a stage that ignores TERM cannot hold the purge for the 610 s of its alarm.
   `notify` runs `$ACE_BRIEF_NOTIFIER` (default, also when the variable is empty: `terminal-notifier` from the PATH, which `brief.sh` extends with

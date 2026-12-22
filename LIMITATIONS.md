@@ -610,6 +610,17 @@ own row); a run
 whose config or brief directory cannot be read has no ledger to write to, so its refusal stays on stderr only, and a quiet exit (another run holding the
 lock, not due) is not a refusal.
 
+Both stages pass `--no-session-persistence`, and that does not stop every copy of the mail: Claude Code can save a large tool result outside the
+run directory, as `<config dir>/projects/<folder of the run cwd>/<session id>/tool-results/<file>.txt` (the config dir is `$CLAUDE_CONFIG_DIR`,
+else `~/.claude`). `brief.sh` deletes the saved results of a stage stream's sessions before it deletes the stream: at the start of a run, before
+the connectors retry and when it exits, also after SIGTERM, SIGINT, SIGHUP or SIGQUIT (with `ACE_BRIEF_KEEP` the exit keeps them, as it keeps
+the streams). A SIGKILL of the script skips it, and the next run that gets the lock does it from the streams left behind. Only files and
+symlinks directly in `tool-results` are deleted. A failed deletion is final: a file that cannot be deleted, anything else left in the folder or a
+cut by the time budget prints `brief: saved results could not be deleted` on stderr, the stream that names the session is deleted all the same,
+so no later run retries, and what is left stays until you delete it. Not known: the saving was seen once, on 2026-11-09; the size over which a
+result is saved was not measured, and neither was that the folder is named after the `session_id` of the stream's init event, on which the
+deletion relies.
+
 The brief's guards against drift (2026-12-06) have these limits. The deny list is still a snapshot: a connector tool added after it is refused by
 the audit, not prevented, and the refusal shows up as a `drift` row after the init-line gate stopped the stage (or after the stage, when the tool attaches
 later). `brief_allow` is static and reads only the user, project (run cwd) and managed settings files that it names; it judges `permissions.allow` text
