@@ -256,13 +256,16 @@ def test_a_failed_deletion_prints_one_line_still_deletes_the_rest_and_keeps_the_
         path.parent.chmod(0o700)
 
 
-def test_a_deletion_that_hangs_after_a_term_is_cut_at_the_grace(w):
-    proc = start(w, ACE_BRIEF_PY=slow_py(w, "saved-results"), ACE_FAKE_AFTER_INIT_SLEEP="30", ACE_BRIEF_KILL_GRACE="2")
+@pytest.mark.parametrize("env, limit", [({}, 7), ({"ACE_FAKE_IGNORE_TERM": "1"}, 7.5)], ids=["stage-ends", "stage-ignores-term"])
+def test_a_deletion_that_hangs_after_a_term_is_cut_and_shares_the_grace_with_the_stop(w, env, limit):
+    """Grace 5 s. A stage that ignores TERM uses all of it, and the deletion then gets 1 s, not another 5."""
+    proc = start(w, ACE_BRIEF_PY=slow_py(w, "saved-results"), ACE_FAKE_AFTER_INIT_SLEEP="30", ACE_BRIEF_KILL_GRACE="5", **env)
     wait_for(w.dir / "run" / "stage1.jsonl")
     began = time.monotonic()
     proc.send_signal(signal.SIGTERM)
     out, err = proc.communicate(timeout=20)
-    assert (proc.returncode, err) == (143, LINE) and time.monotonic() - began < 5 and raw_left(w) == [] and free(w)
+    assert proc.returncode == 143 and err.endswith(LINE) and time.monotonic() - began < limit and raw_left(w) == [] and free(w)
+    assert env or err == LINE          # a KILLed stage also gets bash's own job report first, as before this deletion existed
 
 
 def test_python_is_not_started_for_a_missing_or_empty_stream(w):
