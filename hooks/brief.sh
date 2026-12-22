@@ -58,15 +58,19 @@ mkdir -p -m 700 "$RUN/cwd" || fail "cannot create the run directory"      # cwd:
 TOOLS=$(names "$HOOKS/brief_allowed_tools.txt") && DENIED=$(names "$HOOKS/brief_denied_tools.txt") &&
   [ -n "$TOOLS" ] && [ -n "$DENIED" ] || fail "empty or malformed tool allowlist or deny list"
 
-streams() { drop_saved; rm -f "$RUN"/stage1.{jsonl,err,gate,gateout} "$RUN"/stage2.* "$RUN"/digest_raw.json "$RUN"/brief_raw.json "$RUN"/{rl,res}_*.json; }
-purge() { streams; rm -f "$RUN"/stage1.*; }      # streams: what an attempt wrote; the retry keeps the generated settings and names list
+streams() {   # $@ more files to remove. The failure line comes AFTER the rm: with a closed stderr, SIGPIPE ends the shell at that line
+  local bad=0; drop_saved || bad=1
+  rm -f "$RUN"/stage1.{jsonl,err,gate,gateout} "$RUN"/stage2.* "$RUN"/digest_raw.json "$RUN"/brief_raw.json "$RUN"/{rl,res}_*.json "$@"
+  [ "$bad" -eq 0 ] || echo "brief: saved results could not be deleted" >&2
+}
+purge() { streams "$RUN"/stage1.*; }      # streams: what an attempt wrote; the retry keeps the generated settings and names list
 purge      # raw mail that a killed run left behind goes first
 cleanup() {   # the raw streams hold mail the exclusion list has not seen yet; a signal must not cut this short
-  trap '' TERM INT HUP
+  trap '' TERM INT HUP QUIT
   [ -n "${ACE_BRIEF_KEEP:-}" ] || purge
 }
 on_signal() {   # $1 the exit code; every child of this shell is stopped (one just started may not be in CHILD yet) and reaped, then cleanup runs
-  trap '' TERM INT HUP      # first: a second signal must not cut the stop or the purge short
+  trap '' TERM INT HUP QUIT      # first: a second signal must not cut the stop or the purge short
   STOP_BY=$((SECONDS + ${GRACE:-10}))      # the stop, and the deletion of saved results after it, share the grace
   [ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null
   pkill -TERM -P $$ 2>/dev/null
@@ -77,7 +81,7 @@ on_signal() {   # $1 the exit code; every child of this shell is stopped (one ju
   exit "$1"
 }
 trap cleanup EXIT
-trap 'on_signal 143' TERM; trap 'on_signal 130' INT; trap 'on_signal 129' HUP
+trap 'on_signal 143' TERM; trap 'on_signal 130' INT; trap 'on_signal 129' HUP; trap 'on_signal 131' QUIT
 
 FORCE=""
 [ "${1:-}" = "--force" ] && FORCE="--force"

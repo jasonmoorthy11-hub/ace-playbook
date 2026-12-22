@@ -6,8 +6,9 @@ before it deletes the stream that names the sessions. No model call, no network;
 
 The session ids are the `session_id` of the stream's `system`/`init` events and of nothing else (a model writes the other events), and only a
 full lower-case UUID counts. For each id only `<config dir>/projects/*/<id>/tool-results/` is looked at, and only the regular files and symlinks
-directly in it are found or deleted. The project, id and `tool-results` levels are opened relative to their parent with O_NOFOLLOW, so a symlink
-there is not followed; the config dir and `projects` are the operator's own and may be symlinks.
+directly in it are found or deleted; after a deletion, anything still in that folder (a subfolder, say) is a failure. The project, id and
+`tool-results` levels are opened relative to their parent with O_NOFOLLOW, so a symlink there is not followed; the config dir and `projects` are
+the operator's own and may be symlinks.
 """
 
 from __future__ import annotations
@@ -68,6 +69,7 @@ def _session(projects: int, project: str, sid: str, delete: bool):
             except OSError:
                 failed = True
         if delete:
+            failed = failed or bool(os.listdir(fds[-1]))    # a subfolder, a pipe or a late file: not all of it is gone
             for name, parent in (("tool-results", fds[-2]), (sid, fds[-3])):
                 try:
                     os.rmdir(name, dir_fd=parent)           # only an empty folder goes
@@ -95,13 +97,14 @@ def sweep(ids: list, base: str, delete: bool):
 
 
 def run(stream, delete: bool) -> int:
-    """The verb: prints `{"files": N, "deleted": N}`; 1 when a found file could not be deleted or the config dir is unusable, else 0."""
-    ids = session_ids(stream)
+    """The verb: prints `{"files": N, "deleted": N}`; 1 when a found file could not be deleted, a `tool-results` folder is not empty after
+    a deletion, or the stream, the config dir or a folder cannot be read; else 0."""
     found, deleted, failed = 0, 0, False
-    if ids:
-        try:
+    try:
+        ids = session_ids(stream)
+        if ids:
             found, deleted, failed = sweep(ids, config_dir(), delete)
-        except (OSError, ValueError):
-            failed = True
+    except (OSError, ValueError):          # the message of an OSError holds a path: it is not printed
+        failed = True
     print(json.dumps({"files": found, "deleted": deleted}))
     return 1 if failed else 0
