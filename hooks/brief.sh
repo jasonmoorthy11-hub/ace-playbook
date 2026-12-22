@@ -74,11 +74,11 @@ on_signal() {   # $1 the exit code; every child of this shell is stopped (one ju
   STOP_BY=$((SECONDS + ${GRACE:-10}))      # the stop, and the deletion of saved results after it, share the grace
   [ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null
   pkill -TERM -P $$ 2>/dev/null
-  local i; for ((i = 0; i < ${GRACE:-10} * 5; i++)); do pgrep -P $$ > /dev/null 2>&1 || break; sleep 0.2 9>&-; done   # up to GRACE s to end; no -q (procps)
+  local i; for ((i = 0; i < ${GRACE:-10} * 5; i++)); do pgrep -P $$ > /dev/null 2>&1 || break; sleep 0.2 9>&-; done   # about GRACE s to end; no -q (procps)
   [ -n "$CHILD" ] && kill -KILL "$CHILD" 2>/dev/null      # a stage that ignores TERM must not hold the stop (and the purge) until its alarm
   pkill -KILL -P $$ 2>/dev/null
   wait 2>/dev/null
-  exit "$1"
+  trap - EXIT; cleanup; exit "$1"      # not left to the EXIT trap: a signal can land in it before cleanup's `trap`, and `exit` there ends the shell
 }
 trap cleanup EXIT
 trap 'on_signal 143' TERM; trap 'on_signal 130' INT; trap 'on_signal 129' HUP; trap 'on_signal 131' QUIT
