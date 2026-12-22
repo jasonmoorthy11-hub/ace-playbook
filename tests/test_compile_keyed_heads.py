@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ace_playbook.canon import GENESIS, chain_key, keyed_hash
+from ace_playbook.canon import GENESIS, chain_key, keyed_hash, now_iso
 from ace_playbook.compile import __main__ as cli
 from ace_playbook.compile import approvals, chains, ladder, offline
 from ace_playbook.compile import demotions as dm
@@ -287,9 +287,10 @@ def test_a_keyed_demotion_caps_a_forged_one_and_a_v1_rewrite_do_not_lift_it_and_
         world_ = cs.real_world(tmp_path / name)
         ring = keyed(world_)
         promote(world_, "warn", ring)
-        demote(world_, ring) if name != "forged" else forged_demotion(world_, K2)
+        stamp = now_iso()                                                       # not before the approval, which would lift an older row
+        demote(world_, ring, ts=stamp) if name != "forged" else forged_demotion(world_, K2)
         if name == "cut":                                                       # two rows, then the second is cut: the cap stays
-            demote(world_, ring, ts="2026-12-31T00:00:01Z", frm="observe", ref="89abcdef")
+            demote(world_, ring, ts=stamp, frm="observe", ref="89abcdef")
             drop_last_line(world_.data / dm.FILE)
         if name == "downgrade":
             forge(world_.data, drow, dm.FILE, [(1, None)], proposal_id=world_.props["rm_rf_nonscratch"]["id"], to_mode="warn")

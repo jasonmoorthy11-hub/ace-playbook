@@ -6,7 +6,7 @@ import os
 import signal
 import time
 import stat
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -226,7 +226,8 @@ def test_stamps_urls_and_targets_are_checked_against_the_operators_own_config(w,
             node[int(last) if last.isdigit() else last] = value
         w.put(rec)
         return rec["id"]
-    long_window = bad(1, expires="2027-12-31T00:00:00Z")
+    too_far = datetime.strptime(NOW, "%Y-%m-%dT%H:%M:%SZ") + timedelta(days=records.DAYS + 1)      # not expired, one day too long
+    long_window = bad(1, expires=too_far.strftime("%Y-%m-%dT%H:%M:%SZ"))
     odd_stamp = bad(2, created="2026-10-21 12:00:00")
     ftp = bad(3, **{"evidence.0.url": "ftp://example.test/x"})
     nohost = bad(4, **{"evidence.0.url": "https:///x"})
@@ -346,7 +347,6 @@ def test_everything_imported_is_read_back_by_the_stores_own_readers(w, capsys):
 
 
 def test_a_created_stamp_in_the_future_is_a_dates_rejection_and_a_day_ahead_is_tolerated(w, capsys):
-    from datetime import datetime, timedelta, timezone
     fmt = "%Y-%m-%dT%H:%M:%SZ"
     far = make(1)
     far["created"], far["expires"] = "2099-01-01T00:00:00Z", "2099-01-30T00:00:00Z"

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from ace_playbook.canon import now_iso
 from ace_playbook.compile import approvals, arms, arms_stats, chains, demotions, evidence, labels, labels_queue, metrics, proposal, queue, seal
 from ace_playbook.compile import state as st
 from ace_playbook.compile.events import Event
@@ -408,9 +409,10 @@ def test_the_module_runs_as_a_command_and_says_not_started_on_the_repository_tex
 
 # ------------------------------------------------------------------ the blind label queue
 def test_the_queue_and_the_rows_listing_hide_the_mode_during_an_arm_phase(w, prereg, capsys):
-    prereg.write_text(prereg_text().replace(T0, "2026-10-01T00:00:00Z"))                 # the phase is running at NOW (2026-10-20)
+    now = now_iso()                                                                      # the queue run and `--rows` read the real clock
+    prereg.write_text(prereg_text().replace(T0, now))                                    # so the phase starts now and is running for them
     fire(w, 0)
-    assert labels_queue.blind(NOW) and queue.pending(w.cfg, 50, NOW)[0]["mode"] == "hidden"
+    assert labels_queue.blind(now) and queue.pending(w.cfg, 50, now)[0]["mode"] == "hidden"
     assert run(w, Script("q")) == 0
     out = capsys.readouterr().out
     assert "rm_rf_nonscratch@" in out and "mode" not in out and "observe" not in out and "warn" not in out and "arm" not in out
@@ -510,7 +512,7 @@ def test_a_broken_demotions_chain_is_refused(w, prereg):
         arms.analyse(w.cfg, now="2027-02-01T00:00:00Z")
 
 
-def test_holm_covers_every_detector_with_an_arm_start_and_claims_nothing_until_all_are_final(w, prereg, tmp_path, capsys):
+def test_holm_covers_every_detector_with_an_arm_start_and_claims_nothing_until_all_are_final(w, prereg, tmp_path, capsys, monkeypatch):
     world(w)
     add_proposal(w, "rm_rf", "two")                                                             # a second detector, approved, no fires
     prereg.write_text(prereg_text(w=w) + arm("rm_rf", w, "2026-11-10T00:00:00Z"))                 # its horizon ends later: due 2027-02-09
@@ -520,6 +522,7 @@ def test_holm_covers_every_detector_with_an_arm_start_and_claims_nothing_until_a
     assert d["pending"] == 1 and d["holm"] == {}                                                # ... yet no adjusted p and no rejection
     out = arms.render(d)
     assert "pending: 1 detectors not final" in out and "  holm-adjusted" not in out and "reject True" not in out and "reject False" not in out
+    monkeypatch.setattr(arms, "now_iso", lambda: "2027-02-01T00:00:00Z")                        # the CLI has no `now`: same day as above
     assert arms.main(["--config", config_file(w, tmp_path), "report", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["holm"] == {}
     d = arms.analyse(w.cfg, now="2027-01-30T00:00:00Z")                                         # not final in time: also pending
