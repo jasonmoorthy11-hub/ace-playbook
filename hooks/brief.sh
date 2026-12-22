@@ -16,7 +16,7 @@
 # digest alone; CODE renders the page. Everything gathered is data, never instructions. No model writes HTML.
 # Stage 1 does NOT pass --strict-mcp-config (the claude.ai connectors are account-level: strict mode shows 0 MCP servers) nor --setting-sources
 # (it drops the connectors too; probed 2026-10-22). Both stages pass --no-session-persistence (no transcript of the raw mail where the nightly
-# reflect sweep would find it) and --settings (disableAllHooks, the deny list). --tools, --allowedTools and --disallowedTools take a variadic
+# reflect sweep would find it; a large tool result is still saved under the claude config dir, which drop_saved deletes before its stream goes) and --settings (disableAllHooks, the deny list). --tools, --allowedTools and --disallowedTools take a variadic
 # list, so the prompt always comes last, after a flag with a single value (--max-budget-usd). One run at a time: a kernel flock (python fcntl on
 # fd 9) on brief_dir/run.lockf, released by the kernel when the run dies. Each stage has a wall-clock limit, ACE_BRIEF_STAGE_TIMEOUT seconds (600): TERM,
 # then KILL after ACE_BRIEF_KILL_GRACE seconds (10); a stage also runs under its own perl alarm of both, so it dies when this script is killed.
@@ -46,7 +46,7 @@ export ACE_PLAYBOOK_REPO="$REPO" PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:
 CLAUDE_BIN="${ACE_BRIEF_CLAUDE:-claude}"
 PYB=(uv run --quiet --project "$REPO" python)
 [ -n "${ACE_BRIEF_PY:-}" ] && read -r -a PYB <<<"$ACE_BRIEF_PY"
-CHILD="" GW=""
+CHILD="" GW="" STOP_BY=""
 source "$HOOKS/brief_lib.sh" || exit 1
 
 BRIEF_DIR=$(b conf brief_dir) && M1=$(b conf brief_model) && M2=$(b conf brief_model_stage2) && BUDGET=$(b conf brief_max_budget_usd) || fail "config"
@@ -58,7 +58,7 @@ mkdir -p -m 700 "$RUN/cwd" || fail "cannot create the run directory"      # cwd:
 TOOLS=$(names "$HOOKS/brief_allowed_tools.txt") && DENIED=$(names "$HOOKS/brief_denied_tools.txt") &&
   [ -n "$TOOLS" ] && [ -n "$DENIED" ] || fail "empty or malformed tool allowlist or deny list"
 
-streams() { rm -f "$RUN"/stage1.{jsonl,err,gate,gateout} "$RUN"/stage2.* "$RUN"/digest_raw.json "$RUN"/brief_raw.json "$RUN"/{rl,res}_*.json; }
+streams() { drop_saved; rm -f "$RUN"/stage1.{jsonl,err,gate,gateout} "$RUN"/stage2.* "$RUN"/digest_raw.json "$RUN"/brief_raw.json "$RUN"/{rl,res}_*.json; }
 purge() { streams; rm -f "$RUN"/stage1.*; }      # streams: what an attempt wrote; the retry keeps the generated settings and names list
 purge      # raw mail that a killed run left behind goes first
 cleanup() {   # the raw streams hold mail the exclusion list has not seen yet; a signal must not cut this short
@@ -67,6 +67,7 @@ cleanup() {   # the raw streams hold mail the exclusion list has not seen yet; a
 }
 on_signal() {   # $1 the exit code; every child of this shell is stopped (one just started may not be in CHILD yet) and reaped, then cleanup runs
   trap '' TERM INT HUP      # first: a second signal must not cut the stop or the purge short
+  STOP_BY=$((SECONDS + ${GRACE:-10}))      # the stop, and the deletion of saved results after it, share the grace
   [ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null
   pkill -TERM -P $$ 2>/dev/null
   local i; for ((i = 0; i < ${GRACE:-10} * 5; i++)); do pgrep -P $$ > /dev/null 2>&1 || break; sleep 0.2 9>&-; done   # up to GRACE s to end; no -q (procps)

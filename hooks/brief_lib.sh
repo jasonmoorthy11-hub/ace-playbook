@@ -81,6 +81,16 @@ wait_stage() {   # $1 stage name: wait for the background step in CHILD under th
   [ -e "$RUN/timed_out" ] || return "$rc"
   rm -f "$RUN/timed_out"; py timeout-mark "$1" || true; return 124
 }
+drop_saved() {   # BEFORE a stage stream is deleted: delete the tool results claude saved for its sessions (under its config dir, outside $RUN). One
+  local s left bad=0 end="${STOP_BY:-$((SECONDS + ${GRACE:-10}))}"      # alarm budget for both streams (GRACE; after a signal what is left of it, >= 1 s)
+  for s in "$RUN"/stage1.jsonl "$RUN"/stage2.jsonl; do
+    [ -f "$s" ] && [ -s "$s" ] || continue      # nothing to read: python is not started
+    left=$((end - SECONDS)); [ "$left" -ge 1 ] || left=1
+    /usr/bin/perl -e '$SIG{ALRM} = "DEFAULT"; alarm shift; exec @ARGV' "$left" "${PYB[@]}" -m ace_playbook.compile.brief saved-results "$s" --delete > /dev/null 2>&1 9>&- &
+    CHILD=$!; wait "$CHILD" 2> /dev/null || bad=1; CHILD=""
+  done
+  [ "$bad" -eq 0 ] || echo "brief: saved results could not be deleted" >&2
+}
 notify() {   # $1 message, $2 optional page to open. $ACE_BRIEF_NOTIFIER names the notifier
   # (tests inject a fake; empty means unset, and the default terminal-notifier comes from the PATH)
   local n="${ACE_BRIEF_NOTIFIER:-terminal-notifier}"

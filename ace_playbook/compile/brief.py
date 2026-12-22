@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .. import config as cfgmod
 from ..atomic import write_private
-from . import brief_allow, brief_audit as ba, brief_excl, brief_render as br
+from . import brief_allow, brief_audit as ba, brief_excl, brief_render as br, brief_saved
 
 FMT, STATE, LEDGER = "%Y-%m-%dT%H:%M:%SZ", "brief_state.json", "brief_ledger.jsonl"
 _jl, _num = ba.jl, ba.num
@@ -205,6 +205,10 @@ def cmd_local_deny(cfg, a) -> int:
     print(json.dumps({"local": len(names), "added": len(fresh)}))
 
 
+def cmd_saved_results(cfg, a) -> int:
+    return brief_saved.run(a.stream, a.delete)          # the tool results claude saved for the stream's sessions; counts only, exit 1 if any stays
+
+
 def cmd_timeout_mark(cfg, a) -> int:
     if not re.fullmatch(r"[a-z0-9_]{1,20}", a.stage):
         raise br.SchemaError("stage")
@@ -238,7 +242,7 @@ def cmd_conf(cfg, a) -> int:
 
 VERBS = {"due": ["--force"], "digest-apply": ["src", "--out"], "render": ["src"], "state-mark": [], "status": [],
          "ledger": ["before", "after", "stage", "result"], "extract": ["stream", "--what", "--last"], "conf": ["key"],
-         "tools-audit": ["stream", "--allow"], "init-gate": ["stream", "--allow", "--pid", "--limit"],
+         "saved-results": ["stream", "--delete"], "tools-audit": ["stream", "--allow"], "init-gate": ["stream", "--allow", "--pid", "--limit"],
          "local-deny": ["src", "--allow", "--deny", "--base", "--out", "--out-list"], "timeout-mark": ["stage"], "refusal": ["reason"]}
 
 
@@ -248,10 +252,11 @@ def main(argv=None) -> int:
     for verb, names in VERBS.items():
         p = sub.add_parser(verb)
         for n in names:
-            p.add_argument(n, **({"action": "store_true"} if n in ("--force", "--last") else {}))
+            p.add_argument(n, **({"action": "store_true"} if n in ("--force", "--last", "--delete") else {}))
     a = ap.parse_args(argv)
     try:
-        return globals()["cmd_" + a.verb.replace("-", "_")](cfgmod.load(), a) or 0     # a cmd_ returns an exit code or None
+        cfg = None if a.verb == "saved-results" else cfgmod.load()      # it needs none, and a broken config file must not keep saved mail on disk
+        return globals()["cmd_" + a.verb.replace("-", "_")](cfg, a) or 0     # a cmd_ returns an exit code or None
     except br.SchemaError as e:
         print(f"brief: schema: {e}", file=sys.stderr)
         return 2
