@@ -228,7 +228,7 @@ def test_stamps_urls_and_targets_are_checked_against_the_operators_own_config(w,
         return rec["id"]
     too_far = datetime.strptime(NOW, "%Y-%m-%dT%H:%M:%SZ") + timedelta(days=records.DAYS + 1)      # not expired, one day too long
     long_window = bad(1, expires=too_far.strftime("%Y-%m-%dT%H:%M:%SZ"))
-    odd_stamp = bad(2, created="2026-10-21 12:00:00")
+    odd_stamp = bad(2, created=NOW.replace("T", " ").rstrip("Z"))
     ftp = bad(3, **{"evidence.0.url": "ftp://example.test/x"})
     nohost = bad(4, **{"evidence.0.url": "https:///x"})
     notstr = bad(5, **{"evidence.0.url": 5})

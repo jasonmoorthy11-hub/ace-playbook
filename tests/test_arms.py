@@ -410,7 +410,8 @@ def test_the_module_runs_as_a_command_and_says_not_started_on_the_repository_tex
 # ------------------------------------------------------------------ the blind label queue
 def test_the_queue_and_the_rows_listing_hide_the_mode_during_an_arm_phase(w, prereg, capsys):
     now = now_iso()                                                                      # the queue run and `--rows` read the real clock
-    prereg.write_text(prereg_text().replace(T0, now))                                    # so the phase starts now and is running for them
+    start = arms._fmt(arms._dt(now) - arms.timedelta(days=88))                           # past the 84-day horizon, inside its 7 lag days
+    prereg.write_text(prereg_text().replace(T0, start))
     fire(w, 0)
     assert labels_queue.blind(now) and queue.pending(w.cfg, 50, now)[0]["mode"] == "hidden"
     assert run(w, Script("q")) == 0
@@ -524,7 +525,8 @@ def test_holm_covers_every_detector_with_an_arm_start_and_claims_nothing_until_a
     assert "pending: 1 detectors not final" in out and "  holm-adjusted" not in out and "reject True" not in out and "reject False" not in out
     monkeypatch.setattr(arms, "now_iso", lambda: "2027-02-01T00:00:00Z")                        # the CLI has no `now`: same day as above
     assert arms.main(["--config", config_file(w, tmp_path), "report", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["holm"] == {}
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["pending"] == 1 and shown["holm"] == {}
     d = arms.analyse(w.cfg, now="2027-01-30T00:00:00Z")                                         # not final in time: also pending
     assert d["pending"] == 2 and d["holm"] == {}
     prereg.write_text(prereg_text(w=w))

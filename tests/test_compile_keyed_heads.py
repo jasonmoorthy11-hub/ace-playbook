@@ -46,8 +46,8 @@ def promote(w, mode, ring, observe_first=False):
     return p
 
 
-def demote(w, ring, to="observe", ts="2026-12-31T00:00:00Z", frm="warn", ref="0123abcd"):
-    return dm.append(w.data, {"ts": ts, "proposal_id": w.props["rm_rf_nonscratch"]["id"], "from_mode": frm, "to_mode": to,
+def demote(w, ring, to="observe", ts=None, frm="warn", ref="0123abcd"):
+    return dm.append(w.data, {"ts": ts or now_iso(), "proposal_id": w.props["rm_rf_nonscratch"]["id"], "from_mode": frm, "to_mode": to,
                               "cause": "label_fp", "ref": ref, "review_required": False}, ring=ring)
 
 
