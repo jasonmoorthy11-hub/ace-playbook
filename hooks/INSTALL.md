@@ -684,7 +684,8 @@ empty `tool-results` and `<id>` folders; a symlinked project, `<id>` or `tool-re
 them, as it keeps the streams. It has `ACE_BRIEF_KILL_GRACE` seconds (10) for both streams; after a signal, what the stop left of them, at
 least 1 s. A deletion that fails or is cut prints `brief: saved results could not be deleted`, everything else is still deleted and the exit
 code is unchanged; the stream goes too, so no later run retries and the file stays until you delete it (look for `tool-results` under the
-`projects` folder named after `brief_dir/run/cwd`).
+`projects` folder named after `brief_dir/run/cwd`). Claude Code also keeps connector logs in its cache folder, which `brief.sh` does not
+delete (see [LIMITATIONS.md](../LIMITATIONS.md), "Brief on wake").
 
 **Tool scope.** Stage 1 passes `--tools ToolSearch` (no built-in file or shell tool loads), `--allowedTools` from
 `hooks/brief_allowed_tools.txt`, `--permission-mode default`, and `--disallowedTools` from `hooks/brief_denied_tools.txt` (every connector
@@ -772,7 +773,7 @@ exits leave none), and `status` shows the newest of these three kinds: `last ref
 The raw streams of a run hold mail the exclusion list has not seen, so `brief.sh` deletes them when it exits, also on SIGTERM, SIGINT,
 SIGHUP or SIGQUIT (Ctrl-\), with exit 143, 130, 129 and 131. Each of these also stops the running `claude` or python step at once (every step
 runs in the background and is waited for, so the signal is not deferred). The handler ignores further signals first, so a burst of them cannot skip the purge, and it
-waits at most `ACE_BRIEF_KILL_GRACE` seconds for the children before it SIGKILLs them (a stage that ignores TERM cannot hold it). The saved
+waits about `ACE_BRIEF_KILL_GRACE` seconds for the children before it SIGKILLs them (a stage that ignores TERM cannot hold it). The saved
 results of a stream are deleted before the stream (see Saved results above). A SIGKILL
 cannot be caught: it leaves the raw files, and the next run deletes them first thing
 (`ACE_BRIEF_KEEP=1` keeps them, 0600, under `brief_dir/run`, only the LAST attempt's streams, because the retry first removes what the first

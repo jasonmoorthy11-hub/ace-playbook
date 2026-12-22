@@ -1889,7 +1889,7 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   the `uv run` that starts the python verb; its python child stops with it (measured with uv 0.13.1 on macOS, 2026-12-22: 13 of 13 cut runs; no
   other uv version or system was measured). A failure prints `brief: saved results could not be deleted`, the rest is still deleted and the exit
   code stays; the stream is gone, so nothing retries. The line is printed after the files are removed: with a closed stderr, writing it ends the
-  shell (SIGPIPE).
+  shell (SIGPIPE). Claude Code also keeps connector logs in its cache folder, which nothing here deletes (`LIMITATIONS.md`, "Brief on wake").
 - **Files** in `brief_dir` (0700): `brief.html`, `brief.json`, `brief_state.json`, `brief_ledger.jsonl` (O_APPEND, locked, 0600), `run/` with
   `digest_clean.json`; the raw streams and the unfiltered digest are deleted when the run ends, also on a signal (the `claude` child is killed first),
   and no session transcript is written (saved tool results: see **Saved results**). The ledger row is `{ts, stage, model, cost_usd,
@@ -1915,8 +1915,10 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   SIGTERM, SIGINT, SIGHUP or SIGQUIT (Ctrl-\) stops it at once (exit 143, 130, 129, 131). A background job of the script starts with SIGINT and
   SIGQUIT ignored, so it is the handler's TERM and KILL that stop it, not the signal itself; the handler also stops every child of the shell
   (`pkill -TERM -P $$`), since a child started just before `CHILD=$!` is not yet tracked, and the handler and `cleanup` ignore further signals first so the purge cannot be
-  cut short. The stop is bounded: the handler polls up to `ACE_BRIEF_KILL_GRACE` seconds for the children to end, then `kill -KILL`s the tracked
+  cut short. The stop is bounded: the handler polls for about `ACE_BRIEF_KILL_GRACE` seconds for the children to end, then `kill -KILL`s the tracked
   child and `pkill -KILL -P $$`, so a stage that ignores TERM cannot hold the purge for the 610 s of its alarm.
+  The handler then runs `cleanup` itself, after `trap - EXIT` so that it runs once, and does not leave it to the EXIT trap: a signal can land
+  inside that trap before `cleanup` ignores signals, and an `exit` there ends the shell with the streams still on disk.
   `notify` runs `$ACE_BRIEF_NOTIFIER` (default, also when the variable is empty: `terminal-notifier` from the PATH, which `brief.sh` extends with
   `/opt/homebrew/bin`): the test
   suite sets it to a recording fake for every test, so no test run can reach the real notifier. The two list files are read strictly by

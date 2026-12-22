@@ -621,6 +621,12 @@ so no later run retries, and what is left stays until you delete it. Not known: 
 result is saved was not measured, and neither was that the folder is named after the `session_id` of the stream's init event, on which the
 deletion relies.
 
+The saved results are not all that Claude Code writes outside the run directory: it also keeps connector logs in its cache folder (on macOS
+`~/Library/Caches/claude-cli-nodejs/<folder of the run cwd>/mcp-logs-<server>/`), and `brief.sh` does not delete them. On 2026-12-22 the
+brief's own Gmail, Calendar and Linear logs held only connection messages and lines such as `Tool 'x' completed successfully`, no error entry,
+while in another project's logs a failed tool call (of a browser tool) had the server's error text. Whether an error of a mail, calendar or
+issue connector would quote content is open.
+
 The brief's guards against drift (2026-12-06) have these limits. The deny list is still a snapshot: a connector tool added after it is refused by
 the audit, not prevented, and the refusal shows up as a `drift` row after the init-line gate stopped the stage (or after the stage, when the tool attaches
 later). `brief_allow` is static and reads only the user, project (run cwd) and managed settings files that it names; it judges `permissions.allow` text

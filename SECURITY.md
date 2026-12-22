@@ -86,7 +86,8 @@ outbound channel. Its controls, in order:
    exits, also on a signal (`ACE_BRIEF_KEEP` keeps them at exit, as it keeps the streams). A deletion that fails prints
    `brief: saved results could not be deleted` and leaves the exit code alone; the stream is deleted all the same, so no later run retries it
    and the file stays. Not known: the saving of a result over some size was seen once, on 2026-11-09, and the size limit was not measured.
-   Stage 1 has no file tool, so it may not see the content of a saved result.
+   Stage 1 has no file tool, so it may not see the content of a saved result. Claude Code also keeps connector logs in its cache folder,
+   which `brief.sh` does not delete (see [LIMITATIONS.md](LIMITATIONS.md), "Brief on wake").
 6. `disableAllHooks` in the settings file: the operator's own hooks (inject, citation ledger, holdout draws) do not run inside the brief.
 
 The PreToolUse guard is not active in the brief because `disableAllHooks` is required to keep the operator's own hooks out of the run; it is
