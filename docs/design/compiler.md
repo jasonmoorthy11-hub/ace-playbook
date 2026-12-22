@@ -1765,8 +1765,8 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   truncated), counts as drift with the pseudo-name `unparseable`, and a raw scan of the lines that did not parse as JSON objects for
   `"name": "mcp__..."` adds the tool names they show (a parsed line is read by structure: that text inside an allowed tool's input or a mail
   body is data and cannot refuse the run). An init `tools` list with an entry that is not a string is `unparseable` too. It detects, it cannot undo a call that already ran; (5)
-  `--no-session-persistence` on both stages (probed: no `.jsonl` transcript is written, only an
-  empty `~/.claude/projects/<cwd slug>/memory/` directory, so the reflect sweep finds no raw mail); (6) `disableAllHooks` in
+  `--no-session-persistence` on both stages (probed: no `.jsonl` transcript is written, so the reflect sweep finds none with raw mail; an
+  empty `~/.claude/projects/<cwd slug>/memory/` directory appears; it does NOT stop saved tool results, see **Saved results**); (6) `disableAllHooks` in
   `hooks/brief-settings.json`, which keeps the operator's own hooks out of the run. The PreToolUse guard (`hooks/brief_guard.py`, deny by
   default, fails closed, still tested) is not active in the brief because `disableAllHooks` is required to keep the operator's hooks out;
   it is kept for principals that run with hooks. So the brief relies on tool scoping and deny lists, not on a hook, and cannot use
@@ -1793,7 +1793,8 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   account-suffixed twin of S); so is any other `*` pattern under `mcp__`. Any other base is ignored only when it is empty or a plain name (an ASCII letter, then
   ASCII letters, digits or `_`, at most one trailing `*`) that cannot match an MCP tool (`Bash(rm *)`, `Read*`); one whose NFKC-casefolded form starts with `mcp`
   (`MCP__*`) or has a `*` after a literal start that `mcp__` begins with (`m*`) is refused, and so is every other form (`*`, `.*`, `Read,mcp__*`, a backslash or
-  an invisible character inside or before the name). What follows the first `(` is not judged.
+  an invisible character inside or before the name). An entry that holds `(` must end with `)` once outer white space and zero-width characters
+  are removed, else it is refused (`Bash(ls),mcp__S`). Nothing else after the first `(` is judged, so `Read(x),mcp__y(z)` passes.
   A refused rule (`brief_allow` exits 4; `brief.sh` exits 2): stderr `brief: user allow outside the brief lists, run refused`, a `refusal` ledger row, the notifier; exit 1 (`allow check failed`) when a list file
   cannot be read. The check runs again before the connectors retry. The verb prints one JSON line of counts to `run/res_allow.json`, never to the terminal; a refused name is listed only when it is a name (or the
   server) of the checked-in lists. It does NOT read the `--settings` file itself (hooks/brief-settings.json, checked in), `managed-settings.d/` drop-in files, MDM or plist managed preferences, server-managed (remote) settings, the legacy per-project `allowedTools` in `~/.claude.json`, and settings that a plugin provides; the list of places Claude Code may take allow rules from is from its documentation and from notes, not from a measurement on this machine.
@@ -1855,6 +1856,8 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   `extract <stream> --what rate_limit|result|text [--last]` (the result object gains `_tools_called`, the names that may be written, and
   `_unknown_tools`, the count of the others), `ledger <before> <after> <stage> <result>`,
   `state-mark` (writes `brief_state.json`: `last_brief`, `needs_you_count`), `tools-audit <stream> --allow <file>` (exit 2 on drift),
+  `saved-results <stream> [--delete]` (`compile/brief_saved.py`, see **Saved results**; prints `{"files": N, "deleted": N}`, never a name or a
+  path; exit 1 when a found file could not be deleted or the config dir is unusable; it does not read the playbook config),
   `brief_conn <stream> --allow <file>` (its own module; exit 2 when not ready: a read connector that was neither `connected` in the first init
   event nor answered a call -- a tool_use of it whose tool_result, matched by `tool_use_id`, is not an error (`is_error` absent, null or
   false); one not `connected` at init and ready by such a call is listed in `late` -- or no connector call), `timeout-mark
@@ -1871,9 +1874,20 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   reads the config or takes the lock. A number that is not finite (`Infinity`, `NaN` in a result file) is missing in a ledger row. Stream lines are split
   on `"\n"` only: `str.splitlines` also splits on U+2028, U+2029 and U+0085, which a JSON writer may emit raw inside a string and which
   made a result "unusable" and hid a `send_message` call from `_tools_called`.
+- **Saved results.** Claude Code can save a large tool result as `<config dir>/projects/<folder of the run cwd>/<session uuid>/tool-results/
+  <file>.txt` (0600; `$CLAUDE_CONFIG_DIR`, else `~/.claude`), `--no-session-persistence` or not. Not known: it was seen once, on 2026-11-09;
+  the size limit was not measured; that the folder's uuid is the `session_id` of the stream's init event is what the code relies on. Stage 1
+  has no file tool, so it may not see the content of a saved result. `saved-results` takes the ids from `system`/`init` events only (a model
+  writes the other events), full lower-case UUIDs only; it looks at `projects/*/<id>/tool-results/` and nothing else, does not follow a
+  symlinked project, `<id>` or `tool-results` folder (the config dir and `projects` may be symlinks), deletes only regular files and symlinks
+  directly inside, then removes the empty `tool-results` and `<id>` folders with rmdir. A missing stream or one with no init event gives zero
+  and exit 0. `brief.sh` (`drop_saved` in `brief_lib.sh`) runs it with `--delete` for a non-empty `stage1.jsonl` and `stage2.jsonl` before it
+  deletes them: at the start of a run, before the retry and at exit, also after TERM, INT or HUP; `ACE_BRIEF_KEEP` keeps them at exit. One
+  `perl` alarm budget covers both streams (`ACE_BRIEF_KILL_GRACE`; after a signal what the stop left of it, at least 1 s). A failure prints
+  `brief: saved results could not be deleted`, the rest is still deleted and the exit code stays; the stream is gone, so nothing retries.
 - **Files** in `brief_dir` (0700): `brief.html`, `brief.json`, `brief_state.json`, `brief_ledger.jsonl` (O_APPEND, locked, 0600), `run/` with
   `digest_clean.json`; the raw streams and the unfiltered digest are deleted when the run ends, also on a signal (the `claude` child is killed first),
-  and no session transcript is written. The ledger row is `{ts, stage, model, cost_usd,
+  and no session transcript is written (saved tool results: see **Saved results**). The ledger row is `{ts, stage, model, cost_usd,
   input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens, five_hour_before/after, seven_day_before/after,
   duration_ms, num_turns, tools_called, unknown_tools}` (`model` lists up to five `modelUsage` keys that are a NAME, sorted, each cut to 40
   characters before they are joined, else `unknown`;

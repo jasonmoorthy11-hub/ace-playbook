@@ -71,15 +71,22 @@ outbound channel. Its controls, in order:
    retry, `brief_allow` refuses the run when the user, project or managed settings file it reads holds such an entry; the init line must show the
    permission mode `default`; an init-line gate stops stage 1 when that line shows a tool outside the lists; and an operator-local deny list
    (`denied_local.txt`) denies connectors whose names cannot be public. What remains open: an allow rule from a source the check does not read
-   (LIMITATIONS.md lists them), and the time between the init line and the stop. After stage 1, `tools-audit` reads the stream's init tool list and its tool calls and
+   (LIMITATIONS.md lists them), the time between the init line and the stop, and a tool that attaches after the init line (the gate does not see it;
+   only the audit after stage 1 does). After stage 1, `tools-audit` reads the stream's init tool list and its tool calls and
    refuses the run (exit 2, digest discarded, stage 2 never starts, notification without names) when ANY tool outside the allowlist and
    `ToolSearch` appears, a built-in one too: it detects the drift, it cannot undo a call that already ran. The ledger row and the one-line
    summary name only tools of the checked-in lists, the built-ins and claude's own init list; a name the model invents is counted
    (`unknown`), never written down. It fails closed: a stream line that is not a JSON object, a call block (`tool_use`, `server_tool_use`,
    `mcp_tool_use`) whose name is not a string, or a stream over 50 MB, is refused as `unparseable`; a raw scan names the tools a malformed
    line shows (a parsed line is read by structure, so a tool name inside a mail body or an allowed tool's input is data, not a call).
-5. `--no-session-persistence`: no transcript of the raw mail is written where the nightly reflect sweep reads (probed: only an empty
-   per-directory folder appears).
+5. `--no-session-persistence`: no session transcript of the raw mail is written where the nightly reflect sweep reads (probed: no `.jsonl`).
+   It does not stop every copy. Claude Code can save a large tool result as `<config dir>/projects/<folder of the run cwd>/<session
+   uuid>/tool-results/<file>.txt` (mode 0600; the config dir is `$CLAUDE_CONFIG_DIR`, else `~/.claude`), outside the run directory. `brief.sh`
+   deletes the saved results of a stage stream's sessions before it deletes the stream, at the start of a run, before the retry and when it
+   exits, also on a signal (`ACE_BRIEF_KEEP` keeps them at exit, as it keeps the streams). A deletion that fails prints
+   `brief: saved results could not be deleted` and leaves the exit code alone; the stream is deleted all the same, so no later run retries it
+   and the file stays. Not known: the saving of a result over some size was seen once, on 2026-11-09, and the size limit was not measured.
+   Stage 1 has no file tool, so it may not see the content of a saved result.
 6. `disableAllHooks` in the settings file: the operator's own hooks (inject, citation ledger, holdout draws) do not run inside the brief.
 
 The PreToolUse guard is not active in the brief because `disableAllHooks` is required to keep the operator's own hooks out of the run; it is

@@ -669,8 +669,21 @@ tokens per stage-1 run (about 52k created plus 91k read in the measured run); st
 allowed tools, and asking for a denied one (a mail send) got "not available".
 
 **Sessions.** Both stages pass `--no-session-persistence`, so no session transcript is written: without it Claude Code would store every
-raw mail result under `~/.claude/projects/` where the nightly reflect sweep reads transcripts. Probed: a run creates only an empty
-`~/.claude/projects/<cwd slug>/memory/` directory and no `.jsonl` (the empty directory is harmless).
+raw mail result under `~/.claude/projects/` where the nightly reflect sweep reads transcripts. Probed: a run writes no `.jsonl`; it leaves an
+empty `~/.claude/projects/<cwd slug>/memory/` directory (harmless).
+
+**Saved results.** The flag does not stop every copy. Claude Code can save a large tool result, mail included, as
+`<config dir>/projects/<cwd slug>/<session uuid>/tool-results/<file>.txt` (mode 0600; the config dir is `$CLAUDE_CONFIG_DIR`, else `~/.claude`).
+Not known: this was seen once, on 2026-11-09, and the size over which a result is saved was not measured. Stage 1 has no file tool, so it may
+not see the content of a saved result. Before `brief.sh` deletes a stage stream it runs
+`python -m ace_playbook.compile.brief saved-results <stream> --delete`: the session ids are the `session_id` of the stream's `system/init`
+events (full lower-case UUIDs only), and only regular files and symlinks directly in `projects/*/<id>/tool-results/` are deleted, then the
+empty `tool-results` and `<id>` folders; a symlinked project, `<id>` or `tool-results` folder is not followed. It runs at the start of a run
+(a killed run left its stream), before the connectors retry and when the script exits, also on a signal; with `ACE_BRIEF_KEEP` the exit keeps
+them, as it keeps the streams. It has `ACE_BRIEF_KILL_GRACE` seconds (10) for both streams; after a signal, what the stop left of them, at
+least 1 s. A deletion that fails or is cut prints `brief: saved results could not be deleted`, everything else is still deleted and the exit
+code is unchanged; the stream goes too, so no later run retries and the file stays until you delete it (look for `tool-results` under the
+`projects` folder named after `brief_dir/run/cwd`).
 
 **Tool scope.** Stage 1 passes `--tools ToolSearch` (no built-in file or shell tool loads), `--allowedTools` from
 `hooks/brief_allowed_tools.txt`, `--permission-mode default`, and `--disallowedTools` from `hooks/brief_denied_tools.txt` (every connector
@@ -702,7 +715,7 @@ name `permission_mode`); `permissionMode` is unmeasured: nothing in this reposit
 directory's project and the managed settings (the macOS path under `/Library/Application Support/ClaudeCode/`, plus `$ACE_BRIEF_MANAGED_SETTINGS` when it
 is set) and refuses the run (`brief: user allow outside the brief lists, run refused`) when an allow rule in those files could open a connector tool outside
 the lists, so a server-wide Gmail, Calendar or Linear allow now stops the brief. An allow rule that is not an `mcp__` name must be a plain tool name (letters,
-digits, `_`, at most one trailing `*`) before any `(`. The check runs again before the connectors retry, and a relative `$CLAUDE_CONFIG_DIR` fails it. It does NOT read the `--settings` file itself (hooks/brief-settings.json, checked in), `managed-settings.d/` drop-in files, MDM or plist managed preferences, server-managed (remote) settings, the legacy per-project `allowedTools` in `~/.claude.json`, and settings that a plugin provides. The list of places Claude Code may take allow rules from is from its documentation and from notes, not from a measurement on this machine. An init-line gate stops
+digits, `_`, at most one trailing `*`) before any `(`, and an entry that holds `(` must end with `)`. The check runs again before the connectors retry, and a relative `$CLAUDE_CONFIG_DIR` fails it. It does NOT read the `--settings` file itself (hooks/brief-settings.json, checked in), `managed-settings.d/` drop-in files, MDM or plist managed preferences, server-managed (remote) settings, the legacy per-project `allowedTools` in `~/.claude.json`, and settings that a plugin provides. The list of places Claude Code may take allow rules from is from its documentation and from notes, not from a measurement on this machine. An init-line gate stops
 stage 1 when claude prints a drifted init line (it was refused after the whole stage before); It stops the stage within about the poll interval (0.15 s) after the gate has started (it starts through the python launcher) when claude prints a drifted init line; whether that is before the first model request on the real binary was not measured.
 
 **Your own connector names (operator-local deny list).** A connector whose server name carries an account suffix (a second Drive, say) is yours: its
@@ -758,11 +771,12 @@ exits leave none), and `status` shows the newest of these three kinds: `last ref
 The raw streams of a run hold mail the exclusion list has not seen, so `brief.sh` deletes them when it exits, also on SIGTERM, SIGINT or
 SIGHUP (exit 143, 130 and 129), which also stop the running `claude` or python step at once (every step runs in the background and is
 waited for, so the signal is not deferred). The handler ignores further signals first, so a burst of them cannot skip the purge, and it
-waits at most `ACE_BRIEF_KILL_GRACE` seconds for the children before it SIGKILLs them (a stage that ignores TERM cannot hold it). A SIGKILL
+waits at most `ACE_BRIEF_KILL_GRACE` seconds for the children before it SIGKILLs them (a stage that ignores TERM cannot hold it). The saved
+results of a stream are deleted before the stream (see Saved results above). A SIGKILL
 cannot be caught: it leaves the raw files, and the next run deletes them first thing
 (`ACE_BRIEF_KEEP=1` keeps them, 0600, under `brief_dir/run`, only the LAST attempt's streams, because the retry first removes what the first
 attempt wrote; the session transcript is
-never written, see Sessions above). `digest_clean.json` (summaries after the exclusions) stays there until a later run gets as far as
+never written, see Sessions above; saved tool results are another matter, see Saved results). `digest_clean.json` (summaries after the exclusions) stays there until a later run gets as far as
 writing a new one; a refused run does not remove it.
 
 **One run at a time.** `brief.sh` takes a kernel `flock` (python's `fcntl` on the inherited fd 9; the interpreter is `ACE_PYTHON`,
