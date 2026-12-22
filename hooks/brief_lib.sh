@@ -10,7 +10,7 @@ run_bg() {   # every long step runs in the background and is waited for: a foreg
 }
 py() { run_bg "${PYB[@]}" -m ace_playbook.compile.brief "$@"; }
 conn() { run_bg "${PYB[@]}" -m ace_playbook.compile.brief_conn "$@"; }      # the connectors check: exit 0 ready, 2 not ready, 1 could not check
-allow_check() { run_bg "${PYB[@]}" -m ace_playbook.compile.brief_allow --allow "$HOOKS/brief_allowed_tools.txt" --deny "$HOOKS/brief_denied_tools.txt" --cwd "$RUN/cwd" ${LOCALNAMES:+--local-names "$LOCALNAMES"}; }      # 0 ok, 2 refused, 1 could not check
+allow_check() { run_bg "${PYB[@]}" -m ace_playbook.compile.brief_allow --allow "$HOOKS/brief_allowed_tools.txt" --deny "$HOOKS/brief_denied_tools.txt" --cwd "$RUN/cwd" ${LOCALNAMES:+--local-names "$LOCALNAMES"}; }      # 0 ok, 4 refused, else could not check
 conn_check() { conn "$RUN/stage1.jsonl" --allow "$HOOKS/brief_allowed_tools.txt" > "$RUN/res_conn.json"; }
 ledger_stage() {   # $1 stage name, $2 its stream: one ledger row when the stream holds a result
   py extract "$2" --what rate_limit > "$RUN/rl_first.json" 2>/dev/null

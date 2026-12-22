@@ -1794,7 +1794,7 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
   ASCII letters, digits or `_`, at most one trailing `*`) that cannot match an MCP tool (`Bash(rm *)`, `Read*`); one whose NFKC-casefolded form starts with `mcp`
   (`MCP__*`) or has a `*` after a literal start that `mcp__` begins with (`m*`) is refused, and so is every other form (`*`, `.*`, `Read,mcp__*`, a backslash or
   an invisible character inside or before the name). What follows the first `(` is not judged.
-  Exit 2: stderr `brief: user allow outside the brief lists, run refused`, a `refusal` ledger row, the notifier; exit 1 (`allow check failed`) when a list file
+  A refused rule (`brief_allow` exits 4; `brief.sh` exits 2): stderr `brief: user allow outside the brief lists, run refused`, a `refusal` ledger row, the notifier; exit 1 (`allow check failed`) when a list file
   cannot be read. The check runs again before the connectors retry. The verb prints one JSON line of counts to `run/res_allow.json`, never to the terminal; a refused name is listed only when it is a name (or the
   server) of the checked-in lists. It does NOT read the `--settings` file itself (hooks/brief-settings.json, checked in), `managed-settings.d/` drop-in files, MDM or plist managed preferences, server-managed (remote) settings, the legacy per-project `allowedTools` in `~/.claude.json`, and settings that a plugin provides; the list of places Claude Code may take allow rules from is from its documentation and from notes, not from a measurement on this machine.
   **(3) the operator-local deny list.** `<brief_dir>/denied_local.txt` (optional; the strict list format; `brief_allow.read_local_deny`) holds the operator's

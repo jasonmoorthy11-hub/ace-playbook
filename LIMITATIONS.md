@@ -623,7 +623,8 @@ polls the stream file every 0.15 s, so a stage that prints its init line and fin
 **Unmeasured:** whether a killed claude leaves MCP child processes that inherit fd 9 and so hold the run lock (the next run would then exit 0 silently); check
 after the first real gate kill that the lock is free. The operator-local deny list (`<brief_dir>/denied_local.txt`) is trusted as the operator's own file
 (0700 directory): it can only add denies, it refuses to name an allowlisted tool, and the names in it are never printed (a name that also shows in a stream's
-init list can appear in the private ledger, as init names do), but nothing checks that a name in it exists or matches a real server.
+init list can appear in the private ledger, as init names do), but nothing checks that a name in it exists or matches a real server. The names are
+arguments of the allow check and of stage 1 (`--local-names`, `--disallowedTools`), so a process listing (`ps`) on this machine shows them while those run.
 
 The claude.ai connectors attach asynchronously on Claude Code 2.1.309: at stage 1's init a connector may be `pending` or absent from `mcp_servers`.
 The model may then see none of its tools and answer an empty digest, or load them itself (ToolSearch) and read all three. `brief_conn` refuses a stage 1

@@ -42,6 +42,7 @@ REFUSED = [
     "\ufeffmcp__claude_ai_Gmail", "\u00a0mcp__*", "mcp__*\n", "\u200bmcp__claude_ai_Gmail", "\u2003*\u2003", f"\ufeff{NEW}", f"\n{NEW}\n",   # I2
     "MCP__*", "Mcp__*", "mCP__claude_ai_Gmail", "MCP__claude_ai_Slack", "MCP__claude_ai_Slack__*", "MC*", "M*", "McP*", "mcpx", "Mcp",
     "?cp__*", "[m]cp__*", "m?p__*", "mcp__?", "mcp__{a,b}", "mcp__claude_ai_Slack__{a,b}", "mcp__claude_ai_Slack__t]", "Read?", "Bash[x]", "{mcp__*}",
+    "mcp__claude_ai_Slack__x,mcp__claude_ai_Gmail", "mcp__claude_ai_Slack__x mcp__claude_ai_Gmail", "mcp__claude_ai_Slack__x|mcp__claude_ai_Gmail",
     "\uff4d\uff43\uff50__*", "\uff0a", "mcp__claude_ai_Slack__\uff0a",
     # a base that is not an `mcp__` name is accepted only as a plain name with at most one trailing `*`
     "Read,mcp__*", "Bash|mcp__*", ".*", "\\mcp__*", "Read mcp__*", "Read**", "Bash)|mcp__*", "^mcp__.*$", "Bash:*", "_Bash", "1Bash",
@@ -200,7 +201,7 @@ def test_the_user_file_is_read_from_home_dot_claude_when_claude_config_dir_is_un
     (home / ".claude").mkdir(parents=True)
     (home / ".claude" / "settings.json").write_text(json.dumps(BAD))
     code, out, err = run_main(capsys, tmp_path, monkeypatch, home=home)
-    assert (code, err) == (2, "") and json.loads(out)["refused"] == ["mcp__claude_ai_Gmail"] and json.loads(out)["files"] == 1
+    assert (code, err) == (4, "") and json.loads(out)["refused"] == ["mcp__claude_ai_Gmail"] and json.loads(out)["files"] == 1
 
 
 def test_claude_config_dir_replaces_the_home_file(tmp_path, monkeypatch, capsys):
@@ -211,20 +212,20 @@ def test_claude_config_dir_replaces_the_home_file(tmp_path, monkeypatch, capsys)
     (cfg / "settings.json").write_text("{}")
     assert run_main(capsys, tmp_path, monkeypatch, home=home, config_dir=cfg)[0] == 0                # the home file is not read
     (cfg / "settings.json").write_text(json.dumps(BAD))
-    assert run_main(capsys, tmp_path, monkeypatch, config_dir=cfg)[0] == 2
+    assert run_main(capsys, tmp_path, monkeypatch, config_dir=cfg)[0] == 4
 
 
 @pytest.mark.parametrize("name", ["settings.json", "settings.local.json"])
 def test_the_project_files_under_the_run_cwd_are_read(tmp_path, monkeypatch, capsys, name):
-    assert run_main(capsys, tmp_path, monkeypatch, project={name: BAD})[0] == 2
+    assert run_main(capsys, tmp_path, monkeypatch, project={name: BAD})[0] == 4
 
 
 def test_the_managed_file_is_read_from_the_injected_path(tmp_path, monkeypatch, capsys):
     managed = tmp_path / "managed.json"
     managed.write_text(json.dumps(BAD))
-    assert run_main(capsys, tmp_path, monkeypatch, managed=managed)[0] == 2
+    assert run_main(capsys, tmp_path, monkeypatch, managed=managed)[0] == 4
     managed.write_text("[]")
-    assert run_main(capsys, tmp_path, monkeypatch, managed=managed)[0] == 2
+    assert run_main(capsys, tmp_path, monkeypatch, managed=managed)[0] == 4
     assert run_main(capsys, tmp_path, monkeypatch)[0] == 0                                         # nothing exists: fine
 
 
@@ -330,10 +331,11 @@ def test_the_check_comes_after_the_due_check_and_a_clean_allow_list_changes_noth
     assert (p.returncode, p.stdout, p.stderr) == (0, "", "") and len(w.ledger()) == 2
 
 
-def test_a_check_that_cannot_run_fails_the_run_as_could_not_check(tmp_path):
+@pytest.mark.parametrize("code", [1, 2, 3])                                  # 2: argparse's usage error and uv's own failure, not a refused rule
+def test_a_check_that_cannot_run_fails_the_run_as_could_not_check(tmp_path, code):
     w = World(tmp_path)
     broken = tmp_path / "py-without-the-module"
-    broken.write_text('#!/bin/bash\nif [[ " $* " == *" ace_playbook.compile.brief_allow "* ]]; then exit 1; fi\nexec uv run --quiet --project "'
+    broken.write_text('#!/bin/bash\nif [[ " $* " == *" ace_playbook.compile.brief_allow "* ]]; then exit ' + str(code) + '; fi\nexec uv run --quiet --project "'
                       + str(ROOT) + '" python "$@"\n')
     broken.chmod(0o755)
     p = w.run("--force", ACE_BRIEF_PY=str(broken))

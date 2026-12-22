@@ -16,14 +16,15 @@ A base with `?`, `[`, `]`, `{` or `}` (also after NFKC folding) is refused. An `
 it is on the allowlist, or the deny list holds that exact name or the whole server `mcp__S`; a server-wide `mcp__S` or `mcp__S__*` is fine ONLY when the
 deny list holds `mcp__S` (a per-tool deny does not cover a tool added later, so a server-wide allow on Gmail, Google Calendar or Linear is always refused;
 `mcp__S*` is never accepted: as a glob it also matches every server whose name starts with S, an account-suffixed twin included); any other `*` pattern
-under `mcp__` is refused. Any other base is ignored ONLY when it is empty or a plain name (an ASCII letter, then ASCII letters, digits or `_`, with at
+under `mcp__` is refused, and so is an `mcp__` base with any character a tool name cannot have (`mcp__S__x,mcp__T`). Any other base is ignored ONLY when it is empty or a plain name (an ASCII letter, then ASCII letters, digits or `_`, with at
 most one trailing `*`: `Bash(rm *)`, `Read*`, `WebFetch(domain:...)`) that cannot match an MCP tool: its NFKC-casefolded form does not start with `mcp`
 and it has no `*` after a literal start that `mcp__` begins with (`m*`). Everything else is refused (`MCP__*`, `*`, `.*`, `Read,mcp__*`, a backslash or
 an invisible character inside or before the name). The deny list is the checked-in file plus the operator-local names (`read_local_deny`). Places not read: the `--settings` file itself (hooks/brief-settings.json, checked in), `managed-settings.d/` drop-in files, MDM or plist managed preferences, server-managed (remote) settings, the legacy per-project `allowedTools` in `~/.claude.json`, and settings that a plugin provides.
 The list of places Claude Code may take allow rules from is from its documentation and from notes, not from a measurement on this machine.
 
 Output: one JSON line of counts; a refused name is listed only when it is a name of the checked-in lists (or the server of one), any other
-operator name is counted in `other`, never printed. Exit 0 ok, 2 refused, 1 could not check (a list file that cannot be read).
+operator name is counted in `other`, never printed. Exit 0 ok, 4 refused (2 is what argparse and `uv` use for their own errors), 1 could not check
+(a list file that cannot be read).
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from pathlib import Path
 from . import brief_audit as ba
 
 LIMIT = 1_000_000                  # bytes of a settings file
+REFUSED_EXIT = 4                    # hooks/brief.sh reads only this code as a refused rule; any other is "could not check"
 LOCAL_LIMIT = 100_000              # bytes of the operator-local deny list
 MANAGED = "/Library/Application Support/ClaudeCode/managed-settings.json"
 SERVER_ALL = re.compile(r"mcp__([^*]+?)__\*")      # `mcp__S__*`, the only server-wide pattern that is accepted (`mcp__S*` also matches a twin `mcp__S_2`)
@@ -85,6 +87,8 @@ def refused(entry: str, allowed: set, denied: set) -> bool:
     if "*" in norm:
         m = SERVER_ALL.fullmatch(base)
         return not (m and "__" not in m.group(1) and "mcp__" + m.group(1) in denied)
+    if not ba.NAME.fullmatch(base):
+        return True                                                # `mcp__S__x,mcp__T`: more than one name, or no name at all
     server, sep, _ = base[5:].partition("__")
     if sep:
         return not (base in allowed or base in denied or "mcp__" + server in denied)
@@ -193,7 +197,7 @@ def main(argv=None) -> int:
         print(f"brief: {type(e).__name__}", file=sys.stderr)
         return 1
     print(json.dumps(r))
-    return 0 if r["ok"] else 2
+    return 0 if r["ok"] else REFUSED_EXIT
 
 
 if __name__ == "__main__":

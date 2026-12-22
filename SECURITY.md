@@ -66,9 +66,12 @@ outbound channel. Its controls, in order:
    `permissions.allow` and `defaultMode` still apply inside the run, so an unlisted tool is not denied by `-p` alone. That is why stage 1
    passes `--permission-mode default` and the deny file names every connector tool the brief does not need, reads included.
    **Residual:** a connector tool added after the snapshot, or a user-scope MCP server that is not in it, is NOT stopped by `--tools`
-   (built-ins only) or `--allowedTools` (it only adds allows). With a server-wide or wildcard `permissions.allow` entry in the operator's
-   user settings (`mcp__claude_ai_Gmail`, `mcp__*`) such a tool is open to stage 1, a new Gmail write tool included. The operator must never
-   keep such entries for Gmail, Calendar or Linear. After stage 1, `tools-audit` reads the stream's init tool list and its tool calls and
+   (built-ins only) or `--allowedTools` (it only adds allows). A server-wide or wildcard `permissions.allow` entry (`mcp__claude_ai_Gmail`,
+   `mcp__*`) would open it to stage 1, a new Gmail write tool included. Four checks limit this: before any model call, and again before the one
+   retry, `brief_allow` refuses the run when the user, project or managed settings file it reads holds such an entry; the init line must show the
+   permission mode `default`; an init-line gate stops stage 1 when that line shows a tool outside the lists; and an operator-local deny list
+   (`denied_local.txt`) denies connectors whose names cannot be public. What remains open: an allow rule from a source the check does not read
+   (LIMITATIONS.md lists them), and the time between the init line and the stop. After stage 1, `tools-audit` reads the stream's init tool list and its tool calls and
    refuses the run (exit 2, digest discarded, stage 2 never starts, notification without names) when ANY tool outside the allowlist and
    `ToolSearch` appears, a built-in one too: it detects the drift, it cannot undo a call that already ran. The ledger row and the one-line
    summary name only tools of the checked-in lists, the built-ins and claude's own init list; a name the model invents is counted

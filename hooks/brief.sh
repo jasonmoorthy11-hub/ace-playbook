@@ -101,7 +101,7 @@ fi
 allow_gate() {
   allow_check > "$RUN/res_allow.json"; rc=$?
   [ "$rc" -ne 0 ] || return 0
-  [ "$rc" -eq 2 ] || fail "allow check failed"
+  [ "$rc" -eq 4 ] || fail "allow check failed"      # 4 is the refusal; 2 would also be a usage error or uv's own failure
   notify "brief: user allow outside the brief lists, run refused"; py refusal "user allow outside the brief lists" > /dev/null 2>&1 || true
   echo "brief: user allow outside the brief lists, run refused" >&2; exit 2
 }
