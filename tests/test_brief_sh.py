@@ -101,7 +101,8 @@ def test_the_linear_request_of_the_prompt_is_one_json_input_that_filters_by_cate
                                     "filter": {"statusType": {"$not": ["completed", "canceled", "duplicate"]}}, "limit": 50}
     assert json.loads(lines[0])["limit"] <= brief_render.DIGEST["issues"][1]          # the digest would cut a longer list
     assert w.run("--force").returncode == 0
-    assert lines[0] in w.seen("argv_stage1.json")[-1].splitlines()                    # `$not` is not expanded by the shell
+    prompt = w.seen("argv_stage1.json")[-1]
+    assert lines[0] in prompt.splitlines() and "returns an error, correct the input" in prompt          # `$not` is not expanded by the shell
 
 
 def test_the_two_stages_get_exactly_the_flags_the_design_names(w):
