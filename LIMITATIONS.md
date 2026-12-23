@@ -623,9 +623,10 @@ deletion relies.
 
 The saved results are not all that Claude Code writes outside the run directory: it also keeps connector logs in its cache folder (on macOS
 `~/Library/Caches/claude-cli-nodejs/<folder of the run cwd>/mcp-logs-<server>/`), and `brief.sh` does not delete them. On 2026-12-22 the
-brief's own Gmail, Calendar and Linear logs held only connection messages and lines such as `Tool 'x' completed successfully`, no error entry,
-while in another project's logs a failed tool call (of a browser tool) had the server's error text. Whether an error of a mail, calendar or
-issue connector would quote content is open.
+brief's own Gmail and Calendar logs held only connection messages and lines such as `Tool 'x' completed successfully`, no error entry. A failed
+tool call has the server's error text in the log, twice: seen for a browser tool in another project's logs, and for Linear in two runs of the
+brief (a wrong filter; the text was the filter's format rules, no issue content). Whether another error of a mail, calendar or issue connector
+would quote content is open.
 
 The brief's guards against drift (2026-12-06) have these limits. The deny list is still a snapshot: a connector tool added after it is refused by
 the audit, not prevented, and the refusal shows up as a `drift` row after the init-line gate stopped the stage (or after the stage, when the tool attaches

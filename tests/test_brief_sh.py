@@ -11,6 +11,8 @@ import time
 
 import pytest
 
+from ace_playbook.compile import brief_render
+
 from . import brief_support as bs
 from .test_statusline import ROOT
 
@@ -89,6 +91,17 @@ def test_a_forced_run_writes_page_json_ledger_and_state_with_private_modes(w):
     assert {p.name for p in files} >= {"brief.html", "brief.json", "brief_ledger.jsonl", "brief_state.json", "digest_clean.json"}
     assert all(mode(p) == 0o600 for p in files), [(p.name, oct(mode(p))) for p in files if mode(p) != 0o600]
     assert all(mode(p) == 0o700 for p in w.dir.rglob("*") if p.is_dir()) and mode(w.dir) == 0o700
+
+
+def test_the_linear_request_of_the_prompt_is_one_json_input_that_filters_by_category_and_reaches_claude_unchanged(w):
+    """The connector refused two guessed `status` filters in each of the first real runs (2026-12-22)."""
+    lines = [ln for ln in (ROOT / "hooks" / "brief_prompts" / "stage1.txt").read_text().splitlines() if ln.startswith('{"view"')]
+    assert len(lines) == 1
+    assert json.loads(lines[0]) == {"view": {"type": "User", "userId": "<id>", "facet": "assigned"},
+                                    "filter": {"statusType": {"$not": ["completed", "canceled", "duplicate"]}}, "limit": 50}
+    assert json.loads(lines[0])["limit"] <= brief_render.DIGEST["issues"][1]          # the digest would cut a longer list
+    assert w.run("--force").returncode == 0
+    assert lines[0] in w.seen("argv_stage1.json")[-1].splitlines()                    # `$not` is not expanded by the shell
 
 
 def test_the_two_stages_get_exactly_the_flags_the_design_names(w):

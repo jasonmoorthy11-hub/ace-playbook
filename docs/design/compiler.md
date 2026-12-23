@@ -1821,7 +1821,10 @@ Order W3 of the watcher and cockpit design (section 7, "The brief"). Not on the 
 - **Linear rename (2026-12-22).** Linear renamed every tool. The allowlist now holds `ListIssues` and `GetCurrentUser` (the list of a user's assigned issues
   needs that user's id); every other Linear tool in `hooks/brief_connector_tools.txt` is denied by name, and the servers `claude_ai_ChEMBL`,
   `claude_ai_Clinical_Trials`, `claude_ai_PubMed`, `claude_ai_bioRxiv`, `claude-in-chrome`, `claude-code-remote` and `plugin_claude-platform_docs` whole. Tool
-  names above this line that are in lower case are the names of their date. No run with the new names has been made.
+  names above this line that are in lower case are the names of their date. The first two real runs with the new names (2026-12-22)
+  ended ok, but in each the model's first two `ListIssues` calls failed on a wrong `status` filter and the third worked. So the stage 1 prompt now gives
+  the exact input: the assigned view, a `statusType` filter that leaves out `completed`, `canceled` and `duplicate`, and `limit` 50 (the digest takes at
+  most 60 issues). That input was accepted by the connector on 2026-12-22; a run of the brief with the new prompt has not been made.
 - **Two stages.** Stage 1 (tools) reads and answers with one JSON digest (`calendar`, `mail`, `issues`). `digest-apply` validates the schema
   (strings capped, control, format and lone-surrogate characters stripped, unknown keys dropped; a brief with other than 3 acts or more than 25
   items in a list is refused, not truncated) and applies the private exclusion list by code; the result is
