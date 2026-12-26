@@ -131,7 +131,7 @@ def denied_by(name, rules):
 def test_the_connector_snapshot_is_dated_and_holds_the_real_names():
     head = SNAPSHOT.read_text().splitlines()[0]
     snap = rule_lines(SNAPSHOT)
-    assert head.startswith("#") and "2026-10-22" in head and len(snap) == len(set(snap)) == 196
+    assert head.startswith("#") and "2026-10-22" in head and len(snap) == len(set(snap)) == 197
     assert all(n.startswith("mcp__") and n.count("__") == 2 for n in snap)
     assert {"mcp__claude_ai_Linear__ExtractImages", "mcp__claude_ai_Gmail__get_message", "mcp__claude_ai_Google_Calendar__suggest_time"} <= set(snap)
     assert set(names()) - {"ToolSearch"} <= set(snap)                                    # every allowed connector tool really exists
@@ -162,10 +162,17 @@ def test_the_2026_12_22_refresh_allows_two_linear_tools_denies_every_other_one_b
     linear = [n for n in snap if n.startswith("mcp__claude_ai_Linear__")]
     allowed = [n for n in names() if n.startswith("mcp__claude_ai_Linear")]
     assert allowed == ["mcp__claude_ai_Linear__ListIssues", "mcp__claude_ai_Linear__GetCurrentUser"] and set(allowed) <= set(linear)
-    assert len(linear) == 134 and [r for r in rules if r.startswith("mcp__claude_ai_Linear")] == [n for n in linear if n not in allowed]
+    assert len(linear) == 135 and [r for r in rules if r.startswith("mcp__claude_ai_Linear")] == [n for n in linear if n not in allowed]
     for server in DRIFT_2026_12_22_SERVERS:
         assert server in rules and server in settings, server
     assert "re-diffed 2026-12-22" in SNAPSHOT.read_text()
+
+
+def test_the_2026_12_26_linear_tool_is_denied_in_both_lists_and_dated_in_the_snapshot():
+    name = "mcp__claude_ai_Linear__UpdateAttachment"      # it refused the 2026-12-26 runs; a write tool the brief does not need
+    settings = json.loads((ROOT / "hooks" / "brief-settings.json").read_text())["permissions"]["deny"]
+    assert name in rule_lines(DENIED) and name in settings and name in rule_lines(SNAPSHOT) and name not in names()
+    assert "re-diffed 2026-12-26" in SNAPSHOT.read_text()
 
 
 def test_every_connector_tool_in_the_snapshot_is_allowed_or_denied_by_name_or_by_whole_server():

@@ -7,6 +7,7 @@
 # re-diffed 2026-12-22: Linear renamed every tool (all old names are gone; the brief reads ListIssues and GetCurrentUser, every other one is denied by name);
 # the servers claude_ai_ChEMBL, claude_ai_Clinical_Trials, claude_ai_PubMed, claude_ai_bioRxiv, claude-in-chrome, claude-code-remote and
 # plugin_claude-platform_docs are denied whole and their tools are not listed here
+# re-diffed 2026-12-26: Linear added UpdateAttachment (a write tool the brief does not need: denied)
 mcp__claude_ai_Gmail__apply_sensitive_message_label
 mcp__claude_ai_Gmail__apply_sensitive_thread_label
 mcp__claude_ai_Gmail__create_draft
@@ -166,6 +167,7 @@ mcp__claude_ai_Linear__SuggestDocumentProperties
 mcp__claude_ai_Linear__SuggestIconProperties
 mcp__claude_ai_Linear__SuggestIssueProperties
 mcp__claude_ai_Linear__SuggestProjectProperties
+mcp__claude_ai_Linear__UpdateAttachment
 mcp__claude_ai_Linear__UpdateAutomation
 mcp__claude_ai_Linear__UpdateCycle
 mcp__claude_ai_Linear__UpdateDocument
